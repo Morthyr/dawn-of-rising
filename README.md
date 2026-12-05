@@ -11,4 +11,4 @@ npm install
 npm run dev
 ```
 
-Open the local URL printed by Vite. Run `npm test` for the focused construction and inventory checks, or `npm run build` to create a production build in `dist/`.
+Open the local URL printed by Vite. To play from another device on the same network, open the Vite **Network** URL using this computer's LAN IP address (for example, `http://192.168.0.4:5173`). Allow Node.js/Vite through the Windows firewall on private networks if prompted. Run `npm test` for the focused construction and inventory checks, or `npm run build` to create a production build in `dist/`.
