@@ -54,13 +54,17 @@ export function mountInterface(controller) {
     } else if (state.order?.status === "completed") {
       orderStatus.textContent = "Construction complete.";
       helpText.textContent = "Select another plan or deconstruct an object.";
+    } else if (state.selectedItem && !state.placement && controller.placementPreview) {
+      const itemName = getInventoryItem(state.selectedItem).name;
+      orderStatus.textContent = `${itemName} preview · ${state.selectedCost} supplies`;
+      helpText.textContent = "Click to hold this position, then confirm construction.";
     } else if (state.selectedItem && !state.placement) {
       const itemName = getInventoryItem(state.selectedItem).name;
       orderStatus.textContent = `${itemName} selected · ${state.selectedCost} supplies`;
-      helpText.textContent = "Click the terrain to choose a placement.";
+      helpText.textContent = "Move over the terrain to preview a position.";
     } else if (state.placement) {
-      orderStatus.textContent = "Placement marked. Confirm to begin.";
-      helpText.textContent = "Move the pointer to adjust, then confirm.";
+      orderStatus.textContent = "Position held. Confirm construction to begin.";
+      helpText.textContent = "Position held. Confirm to send your architect.";
     } else {
       orderStatus.textContent = "Select a plan to begin.";
       helpText.textContent = "Choose a plan, then click the terrain to place it.";

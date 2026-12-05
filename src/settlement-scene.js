@@ -17,14 +17,14 @@ export class SettlementScene extends Phaser.Scene {
         && !this.controller.deconstructionMode
         && !this.controller.constructionActive
       ) {
-        this.controller.setPlacement({ x: pointer.worldX, y: pointer.worldY });
+        this.controller.previewPlacement({ x: pointer.worldX, y: pointer.worldY });
       }
     });
     this.input.on("pointerdown", (pointer) => {
       if (this.controller.deconstructionMode) {
         this.controller.deconstructAt(pointer.worldX, pointer.worldY);
       } else if (this.controller.state.selectedItem && !this.controller.constructionActive) {
-        this.controller.setPlacement({ x: pointer.worldX, y: pointer.worldY });
+        this.controller.placeAt({ x: pointer.worldX, y: pointer.worldY });
       }
     });
     this.controller.addEventListener("state-changed", this.refreshWorld);
@@ -81,9 +81,14 @@ export class SettlementScene extends Phaser.Scene {
     for (const object of state.objects) {
       this.drawObject(object, false);
     }
-    if (state.selectedItem && state.placement && !deconstructionMode && !constructionActive) {
+    const placementPosition = state.placement ?? this.controller.placementPreview;
+    if (state.selectedItem && placementPosition && !deconstructionMode && !constructionActive) {
       const item = getInventoryItem(state.selectedItem);
-      this.drawObject({ ...item, x: state.placement.x, y: state.placement.y }, true);
+      this.drawObject(
+        { ...item, x: placementPosition.x, y: placementPosition.y },
+        true,
+        Boolean(state.placement),
+      );
     }
     this.drawArchitect(state.architect);
     if (state.order?.status === "constructing") {
@@ -91,7 +96,7 @@ export class SettlementScene extends Phaser.Scene {
     }
   }
 
-  drawObject(object, preview) {
+  drawObject(object, preview, locked = false) {
     const graphics = this.graphics;
     const type = object.type ?? object.id;
     const colors = {
@@ -99,7 +104,7 @@ export class SettlementScene extends Phaser.Scene {
       road: { base: 0xc3b88f, roof: 0x8e876c, accent: 0xe5dcb6 },
       bridge: { base: 0x9b7856, roof: 0x5d5547, accent: 0xd7b66e },
     }[type];
-    const alpha = preview ? 0.52 : 1;
+    const alpha = preview ? (locked ? 0.86 : 0.52) : 1;
     const width = object.width;
     const height = object.height;
 
@@ -132,7 +137,7 @@ export class SettlementScene extends Phaser.Scene {
     }
 
     if (preview) {
-      graphics.lineStyle(2, 0xffe2a2, 0.95);
+      graphics.lineStyle(locked ? 3 : 2, locked ? 0xffd17e : 0xffe2a2, 0.95);
       graphics.strokeRoundedRect(object.x - width / 2 - 2, object.y - height / 2 - 2, width + 4, height + 4, 6);
     }
   }

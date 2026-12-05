@@ -13,6 +13,13 @@
 
 Add each task's concrete requirements and acceptance criteria here before changing game code. Keep completed entries as a concise history; revise or supersede them when the user changes scope.
 
+#### Lock placement before confirming construction
+
+- Requirement: After selecting an inventory item, moving the pointer previews it on the map without enabling confirmation. Clicking the map locks the item preview at that position. The preview remains there until confirmation or cancellation; only confirmation starts the architect's work order.
+- Acceptance check: A controller test verifies pointer preview is not committed, map click locks the chosen coordinates despite later pointer movement, confirmation transitions to moving and deducts the price, and cancellation clears the locked placement without starting construction.
+- Component research: Reused the existing Phaser Scene Input Plugin's unified pointer events (`pointermove`, `pointerdown`) as documented at https://docs.phaser.io/phaser/concepts/input; no additional input or placement dependency was needed.
+- Status: Complete (focused placement tests and full test suite pass; production build succeeds)
+
 #### DRY game architecture and component reuse
 
 - Requirement: Refactor the game bootstrap so gameplay state and transitions have one owner, Phaser world input/rendering lives in a focused scene, and DOM interface updates live in a focused UI module. Reuse shared state predicates and inventory lookups instead of repeating them; remove duplicated Escape handling and use browser/engine-provided event mechanisms rather than implementing a second event bus. Preserve existing player-facing construction and deconstruction behavior.

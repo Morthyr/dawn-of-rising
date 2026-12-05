@@ -1,6 +1,6 @@
 # Dawn of Rising
 
-A browser strategy-game prototype. Select an Outpost, Road, or Bridge, click the terrain to place it, and confirm the work order. The architect walks to the site while construction progress is shown. Use **Deconstruct** and click a completed object to remove it.
+A browser strategy-game prototype. Select an Outpost, Road, or Bridge, move over the terrain to preview it, then click to hold the plan at that position. Confirm construction to dispatch the architect; the architect walks to the site while progress is shown. Use **Deconstruct** and click a completed object to remove it.
 
 ## Run locally
 

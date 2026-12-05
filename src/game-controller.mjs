@@ -12,6 +12,7 @@ import {
 export class GameController extends EventTarget {
   #state = createGameState();
   #deconstructionMode = false;
+  #placementPreview = null;
 
   get state() {
     return this.#state;
@@ -21,23 +22,47 @@ export class GameController extends EventTarget {
     return this.#deconstructionMode;
   }
 
+  get placementPreview() {
+    return this.#placementPreview;
+  }
+
   get constructionActive() {
     return isConstructionActive(this.#state);
   }
 
   selectItem(itemId) {
     this.#deconstructionMode = false;
+    this.#placementPreview = null;
     this.#state = selectInventoryItem(this.#state, itemId);
     this.#publish();
   }
 
-  setPlacement(position) {
+  previewPlacement(position) {
+    if (
+      !this.#state.selectedItem
+      || this.#state.placement
+      || this.constructionActive
+      || this.#deconstructionMode
+    ) {
+      return;
+    }
+    this.#placementPreview = setPlacement(this.#state, position).placement;
+    this.#publish();
+  }
+
+  placeAt(position) {
+    this.#placementPreview = null;
     this.#state = setPlacement(this.#state, position);
     this.#publish();
   }
 
+  setPlacement(position) {
+    this.placeAt(position);
+  }
+
   confirmPlacement() {
     this.#state = confirmPlacement(this.#state);
+    this.#placementPreview = null;
     this.#publish();
   }
 
@@ -50,6 +75,7 @@ export class GameController extends EventTarget {
     this.#deconstructionMode = !this.#deconstructionMode;
     if (this.#deconstructionMode) {
       this.#state = clearInventorySelection(this.#state);
+      this.#placementPreview = null;
     }
     this.#publish();
   }
@@ -73,9 +99,11 @@ export class GameController extends EventTarget {
   cancelSelection() {
     if (this.#deconstructionMode) {
       this.#deconstructionMode = false;
+      this.#placementPreview = null;
       this.#publish();
     } else if (this.#state.selectedItem) {
       this.#state = clearInventorySelection(this.#state);
+      this.#placementPreview = null;
       this.#publish();
     }
   }
