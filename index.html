@@ -18,6 +18,10 @@
           <span class="resource-icon" aria-hidden="true">✦</span>
           <span id="resource-count">1,000</span>
           <span class="resource-label">SUPPLIES</span>
+          <span class="resource-divider"></span>
+          <span class="warrior-icon" aria-hidden="true">♟</span>
+          <span id="warrior-count">0</span>
+          <span class="resource-label">WARRIORS</span>
         </div>
       </header>
 
@@ -47,6 +51,11 @@
               <span class="item-copy"><strong>Bridge</strong><small>Crossing</small></span>
               <span class="item-cost"><b>60</b><small>SUPPLIES</small></span>
             </button>
+            <button class="inventory-card" type="button" data-item="barracks" aria-pressed="false">
+              <span class="item-icon barracks-icon" aria-hidden="true"><span></span></span>
+              <span class="item-copy"><strong>Barracks</strong><small>Warrior training</small></span>
+              <span class="item-cost"><b>150</b><small>SUPPLIES</small></span>
+            </button>
           </div>
 
           <div class="order-panel">
@@ -63,6 +72,10 @@
             </button>
             <button class="secondary-button" id="deconstruct-button" type="button" aria-pressed="false">
               <span class="remove-icon" aria-hidden="true">−</span> Deconstruct
+            </button>
+            <button class="secondary-button training-button" id="train-button" type="button" hidden>
+              <span class="warrior-icon" aria-hidden="true">♟</span>
+              <span id="train-label">Train Warrior · 2 sec</span>
             </button>
           </div>
 

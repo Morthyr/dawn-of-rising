@@ -13,6 +13,13 @@
 
 Add each task's concrete requirements and acceptance criteria here before changing game code. Keep completed entries as a concise history; revise or supersede them when the user changes scope.
 
+#### Barracks warrior production
+
+- Requirement: The construction inventory includes a Barracks. Once completed, a Barracks can train one Warrior at a time; the player explicitly starts training, sees progress, and receives one Warrior after two seconds. Warrior training has no additional cost until one is specified.
+- Acceptance check: Focused tests verify Barracks inventory selection and construction, training only from a completed Barracks, no Warrior before 2,000 ms, one Warrior at 2,000 ms, and no duplicate completion from a single training order.
+- Component research: Reuse the installed Phaser 4.2.1 scene update/tween capabilities and the project's existing game controller/state; do not add another engine or training framework. Phaser's official tween documentation describes time-based property updates suitable for progress display: https://docs.phaser.io/phaser/concepts/tweens
+- Status: Complete (13 tests pass; production build succeeds)
+
 #### Lock placement before confirming construction
 
 - Requirement: After selecting an inventory item, moving the pointer previews it on the map without enabling confirmation. Clicking the map locks the item preview at that position. The preview remains there until confirmation or cancellation; only confirmation starts the architect's work order.

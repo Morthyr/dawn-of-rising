@@ -130,6 +130,18 @@ button {
   font-size: 8px;
 }
 
+.resource-divider {
+  width: 1px;
+  height: 17px;
+  margin: 0 4px;
+  background: #394540;
+}
+
+.warrior-icon {
+  color: #d7ae70;
+  font-size: 14px;
+}
+
 .layout {
   display: grid;
   width: 100%;
@@ -247,6 +259,17 @@ h1 {
   border-top: 2px solid #cfaa71;
   border-bottom: 2px solid #cfaa71;
   background: repeating-linear-gradient(90deg, #80684c 0 3px, #bd9561 3px 5px);
+}
+
+.barracks-icon span {
+  width: 17px;
+  height: 15px;
+  border: 1px solid #d2ae76;
+  background:
+    linear-gradient(90deg, transparent 39%, #d2ae76 41% 48%, transparent 50%),
+    linear-gradient(135deg, transparent 37%, #d2ae76 39% 47%, transparent 49%),
+    #52614c;
+  box-shadow: 0 3px 0 #374b3b;
 }
 
 .item-copy,
@@ -378,6 +401,10 @@ h1 {
   border-color: #a87969;
   background: rgb(122 73 61 / 14%);
   color: #e0b3a5;
+}
+
+.secondary-button[hidden] {
+  display: none;
 }
 
 .remove-icon {

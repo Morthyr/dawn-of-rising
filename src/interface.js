@@ -16,12 +16,16 @@ export function mountInterface(controller) {
   const progressBar = requireElement("#progress-bar");
   const confirmButton = requireElement("#confirm-button");
   const deconstructButton = requireElement("#deconstruct-button");
+  const trainButton = requireElement("#train-button");
+  const trainLabel = requireElement("#train-label");
   const helpText = requireElement("#help-text");
+  const warriorCount = requireElement("#warrior-count");
   const inventoryButtons = [...document.querySelectorAll("[data-item]")];
 
   const render = () => {
     const { state, deconstructionMode, constructionActive } = controller;
     resourceCount.textContent = state.resources.toLocaleString();
+    warriorCount.textContent = state.warriors.toLocaleString();
     for (const button of inventoryButtons) {
       const selected = button.dataset.item === state.selectedItem;
       button.classList.toggle("selected", selected);
@@ -38,12 +42,25 @@ export function mountInterface(controller) {
     deconstructButton.setAttribute("aria-pressed", String(deconstructionMode));
     deconstructButton.classList.toggle("active", deconstructionMode);
     orderIndicator.classList.toggle("working", constructionActive);
-    progressTrack.classList.toggle("visible", state.order?.status === "constructing");
-    progressBar.style.width = `${Math.round((state.order?.progress ?? 0) * 100)}%`;
+    const training = state.training;
+    const trainingBarracksSelected = controller.selectedStructureId === training?.barracksId;
+    trainButton.hidden = !controller.selectedStructureId;
+    trainButton.disabled = Boolean(training) || constructionActive || deconstructionMode;
+    trainLabel.textContent = trainingBarracksSelected
+      ? `Training Warrior · ${Math.ceil((1 - training.progress) * 2)} sec`
+      : "Train Warrior · 2 sec";
+    progressTrack.classList.toggle(
+      "visible",
+      Boolean(training) || state.order?.status === "constructing",
+    );
+    progressBar.style.width = `${Math.round((training?.progress ?? state.order?.progress ?? 0) * 100)}%`;
 
     if (deconstructionMode) {
       orderStatus.textContent = "Choose an object to remove.";
       helpText.textContent = "Click a completed structure to deconstruct it.";
+    } else if (training) {
+      orderStatus.textContent = `Training Warrior · ${Math.round(training.progress * 100)}%`;
+      helpText.textContent = "Your Barracks is training a Warrior.";
     } else if (state.order?.status === "moving") {
       orderStatus.textContent = "Architect moving to the work site…";
       helpText.textContent = "Your architect is on the way.";
@@ -54,6 +71,9 @@ export function mountInterface(controller) {
     } else if (state.order?.status === "completed") {
       orderStatus.textContent = "Construction complete.";
       helpText.textContent = "Select another plan or deconstruct an object.";
+    } else if (controller.selectedStructureId !== null) {
+      orderStatus.textContent = "Barracks selected.";
+      helpText.textContent = "Train a Warrior from this completed Barracks.";
     } else if (state.selectedItem && !state.placement && controller.placementPreview) {
       const itemName = getInventoryItem(state.selectedItem).name;
       orderStatus.textContent = `${itemName} preview · ${state.selectedCost} supplies`;
@@ -84,8 +104,14 @@ export function mountInterface(controller) {
     }
   };
   const handleToggleDeconstruction = () => controller.toggleDeconstruction();
+  const handleTrainWarrior = () => {
+    if (!trainButton.disabled) {
+      controller.trainWarrior();
+    }
+  };
   confirmButton.addEventListener("click", handleConfirm);
   deconstructButton.addEventListener("click", handleToggleDeconstruction);
+  trainButton.addEventListener("click", handleTrainWarrior);
   document.addEventListener("keydown", handleKeyDown);
   controller.addEventListener("state-changed", render);
   render();
@@ -98,6 +124,7 @@ export function mountInterface(controller) {
     }
     confirmButton.removeEventListener("click", handleConfirm);
     deconstructButton.removeEventListener("click", handleToggleDeconstruction);
+    trainButton.removeEventListener("click", handleTrainWarrior);
   };
 
   function handleKeyDown(event) {

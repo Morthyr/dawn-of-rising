@@ -25,6 +25,8 @@ export class SettlementScene extends Phaser.Scene {
         this.controller.deconstructAt(pointer.worldX, pointer.worldY);
       } else if (this.controller.state.selectedItem && !this.controller.constructionActive) {
         this.controller.placeAt({ x: pointer.worldX, y: pointer.worldY });
+      } else {
+        this.controller.selectStructureAt(pointer.worldX, pointer.worldY);
       }
     });
     this.controller.addEventListener("state-changed", this.refreshWorld);
@@ -35,7 +37,7 @@ export class SettlementScene extends Phaser.Scene {
   }
 
   update(_time, delta) {
-    if (this.controller.constructionActive) {
+    if (this.controller.workActive) {
       this.controller.advance(delta);
     }
   }
@@ -81,6 +83,21 @@ export class SettlementScene extends Phaser.Scene {
     for (const object of state.objects) {
       this.drawObject(object, false);
     }
+    if (this.controller.selectedStructureId !== null) {
+      const selectedStructure = state.objects.find(
+        ({ id }) => id === this.controller.selectedStructureId,
+      );
+      if (selectedStructure) {
+        this.graphics.lineStyle(2, 0xffd17e, 0.9);
+        this.graphics.strokeRoundedRect(
+          selectedStructure.x - selectedStructure.width / 2 - 5,
+          selectedStructure.y - selectedStructure.height / 2 - 5,
+          selectedStructure.width + 10,
+          selectedStructure.height + 10,
+          7,
+        );
+      }
+    }
     const placementPosition = state.placement ?? this.controller.placementPreview;
     if (state.selectedItem && placementPosition && !deconstructionMode && !constructionActive) {
       const item = getInventoryItem(state.selectedItem);
@@ -97,6 +114,10 @@ export class SettlementScene extends Phaser.Scene {
   }
 
   drawObject(object, preview, locked = false) {
+    if (object.type === "warrior") {
+      this.drawArchitect(object);
+      return;
+    }
     const graphics = this.graphics;
     const type = object.type ?? object.id;
     const colors = {
@@ -113,7 +134,7 @@ export class SettlementScene extends Phaser.Scene {
     graphics.fillStyle(colors.base, alpha);
     graphics.fillRoundedRect(object.x - width / 2, object.y - height / 2, width, height, 5);
     graphics.fillStyle(colors.roof, alpha);
-    if (type === "building") {
+    if (type === "building" || type === "barracks") {
       graphics.fillTriangle(
         object.x - width / 2 - 5, object.y - height / 2 + 5,
         object.x, object.y - height / 2 - 12,
@@ -124,6 +145,10 @@ export class SettlementScene extends Phaser.Scene {
       graphics.fillStyle(0x3e5548, alpha);
       graphics.fillRect(object.x - width / 2 + 9, object.y - 3, 11, 12);
       graphics.fillRect(object.x + width / 2 - 20, object.y - 3, 11, 12);
+      if (type === "barracks") {
+        graphics.fillStyle(0xd0a367, alpha);
+        graphics.fillRect(object.x - 3, object.y - height / 2 + 11, 6, 9);
+      }
     } else if (type === "road") {
       for (let mark = -2; mark <= 2; mark += 1) {
         graphics.fillStyle(colors.accent, alpha * 0.72);

@@ -1,6 +1,8 @@
 import {
   advanceConstruction,
+  advanceWarriorTraining,
   beginDeconstruction,
+  beginWarriorTraining,
   clearInventorySelection,
   confirmPlacement,
   createGameState,
@@ -13,6 +15,7 @@ export class GameController extends EventTarget {
   #state = createGameState();
   #deconstructionMode = false;
   #placementPreview = null;
+  #selectedStructureId = null;
 
   get state() {
     return this.#state;
@@ -30,9 +33,18 @@ export class GameController extends EventTarget {
     return isConstructionActive(this.#state);
   }
 
+  get workActive() {
+    return this.constructionActive || Boolean(this.#state.training);
+  }
+
+  get selectedStructureId() {
+    return this.#selectedStructureId;
+  }
+
   selectItem(itemId) {
     this.#deconstructionMode = false;
     this.#placementPreview = null;
+    this.#selectedStructureId = null;
     this.#state = selectInventoryItem(this.#state, itemId);
     this.#publish();
   }
@@ -63,11 +75,39 @@ export class GameController extends EventTarget {
   confirmPlacement() {
     this.#state = confirmPlacement(this.#state);
     this.#placementPreview = null;
+    this.#selectedStructureId = null;
     this.#publish();
   }
 
   advance(deltaMs) {
-    this.#state = advanceConstruction(this.#state, deltaMs);
+    this.#state = advanceWarriorTraining(
+      advanceConstruction(this.#state, deltaMs),
+      deltaMs,
+    );
+    this.#publish();
+  }
+
+  advanceTraining(deltaMs) {
+    this.#state = advanceWarriorTraining(this.#state, deltaMs);
+    this.#publish();
+  }
+
+  selectStructureAt(x, y) {
+    const structure = [...this.#state.objects].reverse().find((object) => (
+      object.type === "barracks"
+      && Math.abs(x - object.x) <= object.width / 2
+      && Math.abs(y - object.y) <= object.height / 2
+    ));
+    this.#selectedStructureId = structure?.id ?? null;
+    this.#publish();
+    return Boolean(structure);
+  }
+
+  trainWarrior(barracksId = this.#selectedStructureId) {
+    if (barracksId === null) {
+      throw new Error("Select a completed Barracks before training a Warrior.");
+    }
+    this.#state = beginWarriorTraining(this.#state, barracksId);
     this.#publish();
   }
 
@@ -76,6 +116,7 @@ export class GameController extends EventTarget {
     if (this.#deconstructionMode) {
       this.#state = clearInventorySelection(this.#state);
       this.#placementPreview = null;
+      this.#selectedStructureId = null;
     }
     this.#publish();
   }
@@ -85,7 +126,9 @@ export class GameController extends EventTarget {
       return false;
     }
     const object = [...this.#state.objects].reverse().find((candidate) => (
-      Math.abs(x - candidate.x) <= candidate.width / 2
+      candidate.type !== "warrior"
+      && this.#state.training?.barracksId !== candidate.id
+      && Math.abs(x - candidate.x) <= candidate.width / 2
       && Math.abs(y - candidate.y) <= candidate.height / 2
     ));
     if (!object) {
@@ -100,10 +143,15 @@ export class GameController extends EventTarget {
     if (this.#deconstructionMode) {
       this.#deconstructionMode = false;
       this.#placementPreview = null;
+      this.#selectedStructureId = null;
       this.#publish();
     } else if (this.#state.selectedItem) {
       this.#state = clearInventorySelection(this.#state);
       this.#placementPreview = null;
+      this.#selectedStructureId = null;
+      this.#publish();
+    } else if (this.#selectedStructureId !== null) {
+      this.#selectedStructureId = null;
       this.#publish();
     }
   }

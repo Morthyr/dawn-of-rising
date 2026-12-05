@@ -2,10 +2,12 @@ export const INVENTORY_ITEMS = Object.freeze([
   Object.freeze({ id: "building", name: "Outpost", cost: 100, width: 68, height: 58 }),
   Object.freeze({ id: "road", name: "Road", cost: 25, width: 74, height: 24 }),
   Object.freeze({ id: "bridge", name: "Bridge", cost: 60, width: 92, height: 32 }),
+  Object.freeze({ id: "barracks", name: "Barracks", cost: 150, width: 82, height: 68 }),
 ]);
 
 const WALK_SPEED = 300;
 const CONSTRUCTION_DURATION = 3200;
+const WARRIOR_TRAINING_DURATION = 2000;
 
 export function createGameState() {
   return {
@@ -15,7 +17,9 @@ export function createGameState() {
     placement: null,
     architect: { x: 120, y: 380 },
     objects: [],
+    warriors: 0,
     order: null,
+    training: null,
     nextObjectId: 1,
   };
 }
@@ -153,9 +157,58 @@ export function advanceConstruction(state, deltaMs) {
 }
 
 export function beginDeconstruction(state, objectId) {
-  const exists = state.objects.some(({ id }) => id === objectId);
-  if (!exists) {
+  const object = state.objects.find(({ id }) => id === objectId);
+  if (!object || object.type === "warrior") {
     throw new RangeError(`No completed object exists with id ${objectId}.`);
   }
+  if (state.training?.barracksId === objectId) {
+    throw new Error("Cannot deconstruct a Barracks while it is training a Warrior.");
+  }
   return { ...state, objects: state.objects.filter(({ id }) => id !== objectId) };
+}
+
+export function beginWarriorTraining(state, barracksId) {
+  const barracks = state.objects.find(({ id, type }) => id === barracksId && type === "barracks");
+  if (!barracks) {
+    throw new RangeError("Warriors can only be trained at a completed Barracks.");
+  }
+  if (state.training) {
+    throw new Error("The Barracks is already training a Warrior.");
+  }
+  return {
+    ...state,
+    training: { barracksId, elapsed: 0, progress: 0 },
+  };
+}
+
+export function advanceWarriorTraining(state, deltaMs) {
+  if (!Number.isFinite(deltaMs) || deltaMs < 0) {
+    throw new RangeError("Elapsed time must be a non-negative finite number.");
+  }
+  if (!state.training) {
+    return state;
+  }
+
+  const elapsed = Math.min(WARRIOR_TRAINING_DURATION, state.training.elapsed + deltaMs);
+  const progress = elapsed / WARRIOR_TRAINING_DURATION;
+  if (elapsed < WARRIOR_TRAINING_DURATION) {
+    return { ...state, training: { ...state.training, elapsed, progress } };
+  }
+
+  const barracks = state.objects.find(({ id }) => id === state.training.barracksId);
+  const warrior = {
+    id: state.nextObjectId,
+    type: "warrior",
+    x: barracks.x + barracks.width / 2 + 20,
+    y: barracks.y + barracks.height / 2,
+    width: 22,
+    height: 32,
+  };
+  return {
+    ...state,
+    training: null,
+    warriors: state.warriors + 1,
+    objects: [...state.objects, warrior],
+    nextObjectId: state.nextObjectId + 1,
+  };
 }
