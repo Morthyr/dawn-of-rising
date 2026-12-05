@@ -13,6 +13,20 @@
 
 Add each task's concrete requirements and acceptance criteria here before changing game code. Keep completed entries as a concise history; revise or supersede them when the user changes scope.
 
+#### DRY game architecture and component reuse
+
+- Requirement: Refactor the game bootstrap so gameplay state and transitions have one owner, Phaser world input/rendering lives in a focused scene, and DOM interface updates live in a focused UI module. Reuse shared state predicates and inventory lookups instead of repeating them; remove duplicated Escape handling and use browser/engine-provided event mechanisms rather than implementing a second event bus. Preserve existing player-facing construction and deconstruction behavior.
+- Acceptance check: A controller integration test verifies selection, placement, construction updates, state-change notifications, and deconstruction-mode transitions; all existing construction/inventory tests pass, production build succeeds, and the entry point is reduced to application wiring.
+- Component research: Reuse the already installed Phaser 4.2.1 scene, graphics, and event capabilities instead of adding another game framework or custom renderer. Phaser's official events documentation confirms scenes/game objects provide emitters for game-side events; use the browser's built-in `EventTarget` for the controller/UI boundary so Node tests can exercise gameplay without importing the browser engine. Sources: https://docs.phaser.io/phaser/concepts/events, https://docs.phaser.io/phaser/concepts/input, https://github.com/phaserjs/phaser
+- Status: Complete (4 tests pass, production build succeeds, dev server smoke check passes; `src/main.js` reduced to 24 lines)
+
+#### Architect construction and deconstruction
+
+- Requirement: In the browser, the player selects a structure, road, or bridge from an inventory, sees its cost, chooses a placement position, confirms the order, watches the architect move next to the target and a construction progress indicator advance, and sees the construction complete. The player can also deconstruct completed objects. The initial building may be represented by a single box.
+- Acceptance check: Focused tests verify priced building/road/bridge inventory items, placement and confirmation, architect arrival, visible/incrementing construction progress, completion and cost deduction, plus deconstruction and removal.
+- Component research: Selected Phaser 4.2.1 (npm latest and latest GitHub release checked 2026-12-05; MIT). Phaser's official documentation confirms unified mouse/touch pointer input and built-in time-based tweens; it supports desktop and mobile browsers. Its official installation guide and repository were reviewed. Phaser supplies the browser rendering/input/animation engine, while the game-specific construction workflow remains a small project-owned state module. Sources: https://docs.phaser.io/phaser/getting-started/installation, https://docs.phaser.io/phaser/concepts/input, https://docs.phaser.io/phaser/concepts/tweens, https://github.com/phaserjs/phaser, https://github.com/phaserjs/phaser/releases/tag/v4.2.1, https://raw.githubusercontent.com/phaserjs/phaser/master/LICENSE.md, https://registry.npmjs.org/phaser/latest
+- Status: Complete (acceptance tests and production build pass)
+
 ### Task Entry Template
 
 #### [Task name]
