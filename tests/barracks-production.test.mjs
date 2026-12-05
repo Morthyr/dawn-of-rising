@@ -26,6 +26,7 @@ test("a completed Barracks produces exactly one Warrior after two seconds", () =
   assert.equal(barracks.type, "barracks");
   assert.equal(controller.state.warriors, 0);
 
+  controller.state.bread = 3;
   controller.trainWarrior(barracks.id);
   assert.equal(controller.state.training.progress, 0);
   assert.equal(controller.state.warriors, 0);

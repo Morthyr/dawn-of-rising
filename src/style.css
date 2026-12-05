@@ -142,6 +142,26 @@ button {
   font-size: 14px;
 }
 
+.farmer-icon {
+  color: #a7b879;
+  font-size: 14px;
+}
+
+.crop-icon {
+  color: #c3bb6c;
+  font-size: 14px;
+}
+
+.grain-icon {
+  color: #d8c184;
+  font-size: 14px;
+}
+
+.bread-icon {
+  color: #d99b58;
+  font-size: 14px;
+}
+
 .layout {
   display: grid;
   width: 100%;
@@ -270,6 +290,84 @@ h1 {
     linear-gradient(135deg, transparent 37%, #d2ae76 39% 47%, transparent 49%),
     #52614c;
   box-shadow: 0 3px 0 #374b3b;
+}
+
+.housing-icon span {
+  width: 17px;
+  height: 15px;
+  border: 1px solid #d2ae76;
+  background: linear-gradient(135deg, transparent 37%, #d2ae76 39% 47%, transparent 49%), #756247;
+}
+
+.farm-icon span {
+  width: 20px;
+  height: 14px;
+  background: repeating-linear-gradient(0deg, #89734d 0 2px, #a4a05f 2px 4px);
+}
+
+.well-icon span {
+  width: 16px;
+  height: 16px;
+  border: 3px solid #b1a789;
+  border-radius: 50%;
+  background: #6f9c91;
+}
+
+.watermill-icon span {
+  width: 18px;
+  height: 18px;
+  border: 2px solid #b78e5d;
+  border-radius: 50%;
+  background:
+    linear-gradient(90deg, transparent 44%, #b78e5d 46% 54%, transparent 56%),
+    linear-gradient(0deg, transparent 44%, #b78e5d 46% 54%, transparent 56%),
+    #526b61;
+}
+
+.bakery-icon span {
+  position: relative;
+  width: 18px;
+  height: 13px;
+  border: 1px solid #d99b58;
+  background: #785343;
+}
+
+.bakery-icon span::before {
+  position: absolute;
+  right: 2px;
+  bottom: 3px;
+  left: 2px;
+  height: 4px;
+  background: #e6b36f;
+  content: "";
+}
+
+.bakery-icon span::after {
+  position: absolute;
+  top: -7px;
+  right: 2px;
+  width: 4px;
+  height: 7px;
+  background: #d99b58;
+  content: "";
+}
+
+.market-icon span {
+  position: relative;
+  width: 20px;
+  height: 15px;
+  border: 1px solid #d4ba7d;
+  background: #725944;
+}
+
+.market-icon span::before {
+  position: absolute;
+  top: -6px;
+  left: -2px;
+  width: 22px;
+  height: 6px;
+  background: repeating-linear-gradient(90deg, #d4ba7d 0 5px, #806548 5px 10px);
+  content: "";
 }
 
 .item-copy,
@@ -416,6 +514,72 @@ h1 {
   border-radius: 50%;
   font-size: 13px;
   line-height: 1;
+}
+
+.rally-icon {
+  display: grid;
+  width: 15px;
+  height: 15px;
+  place-items: center;
+  color: #d7ae70;
+  font-size: 15px;
+  line-height: 1;
+}
+
+.rally-button.active {
+  border-color: #b49b67;
+  background: rgb(180 155 103 / 14%);
+  color: #e4d2a7;
+}
+
+.save-controls {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 7px;
+}
+
+.save-controls .secondary-button {
+  justify-content: center;
+}
+
+.save-status {
+  min-height: 14px;
+  grid-column: 1 / -1;
+  margin: 7px 0 0;
+  color: #929b91;
+  font-size: 9px;
+}
+
+.market-controls {
+  display: grid;
+  gap: 1px;
+  margin-top: 11px;
+  padding-top: 8px;
+  border-top: 1px solid #2a3632;
+}
+
+.market-controls[hidden] {
+  display: none;
+}
+
+.market-heading {
+  margin: 0 0 3px;
+  color: #b39a69;
+  font-family: "DM Mono", monospace;
+  font-size: 8px;
+  letter-spacing: 0.12em;
+}
+
+.market-controls .secondary-button {
+  min-height: 29px;
+  margin-top: 4px;
+}
+
+.market-status {
+  min-height: 13px;
+  margin: 5px 0 0;
+  color: #929b91;
+  font-size: 9px;
 }
 
 .help-note {
@@ -579,6 +743,16 @@ h1 {
 
   .topbar {
     height: 63px;
+  }
+
+  .resources {
+    gap: 5px;
+    font-size: 10px;
+  }
+
+  .resources .resource-label,
+  .resources .resource-divider {
+    display: none;
   }
 
   .world-label {

@@ -1,5 +1,12 @@
 import Phaser from "phaser";
-import { getInventoryItem, isConstructionActive } from "./game-state.mjs";
+import {
+  getInventoryItem,
+  isConstructionActive,
+  isFarmWatered,
+  isWatermillBesideRiver,
+} from "./game-state.mjs";
+import { OBJECT_PALETTE } from "./object-visuals.mjs";
+import { RIVER_POINTS } from "./world-map.mjs";
 
 export class SettlementScene extends Phaser.Scene {
   constructor(controller) {
@@ -23,6 +30,8 @@ export class SettlementScene extends Phaser.Scene {
     this.input.on("pointerdown", (pointer) => {
       if (this.controller.deconstructionMode) {
         this.controller.deconstructAt(pointer.worldX, pointer.worldY);
+      } else if (this.controller.rallyPointMode) {
+        this.controller.selectStructureAt(pointer.worldX, pointer.worldY);
       } else if (this.controller.state.selectedItem && !this.controller.constructionActive) {
         this.controller.placeAt({ x: pointer.worldX, y: pointer.worldY });
       } else {
@@ -73,6 +82,28 @@ export class SettlementScene extends Phaser.Scene {
     graphics.fillCircle(142, 510, 22);
     graphics.fillCircle(835, 152, 20);
     graphics.fillCircle(866, 174, 15);
+
+    this.drawRiver();
+  }
+
+  drawRiver() {
+    const graphics = this.graphics;
+    for (let index = 0; index < RIVER_POINTS.length - 1; index += 1) {
+      const start = RIVER_POINTS[index];
+      const end = RIVER_POINTS[index + 1];
+      graphics.lineStyle(78, 0x4d604c, 0.82);
+      graphics.lineBetween(start.x, start.y, end.x, end.y);
+      graphics.lineStyle(60, 0x456f70, 0.96);
+      graphics.lineBetween(start.x, start.y, end.x, end.y);
+      graphics.lineStyle(7, 0x9abdb0, 0.34);
+      graphics.lineBetween(start.x - 7, start.y, end.x - 7, end.y);
+    }
+    for (const point of RIVER_POINTS.slice(1, -1)) {
+      graphics.fillStyle(0x4d604c, 0.82);
+      graphics.fillCircle(point.x, point.y, 39);
+      graphics.fillStyle(0x456f70, 0.96);
+      graphics.fillCircle(point.x, point.y, 30);
+    }
   }
 
   paintWorld() {
@@ -83,6 +114,7 @@ export class SettlementScene extends Phaser.Scene {
     for (const object of state.objects) {
       this.drawObject(object, false);
     }
+    this.drawProductionProgress(state);
     if (this.controller.selectedStructureId !== null) {
       const selectedStructure = state.objects.find(
         ({ id }) => id === this.controller.selectedStructureId,
@@ -96,6 +128,32 @@ export class SettlementScene extends Phaser.Scene {
           selectedStructure.height + 10,
           7,
         );
+        const rallyPoint = this.controller.getRallyPoint(this.controller.selectedStructureId);
+        if (rallyPoint) {
+          this.graphics.lineStyle(2, 0xeee0a1, 0.9);
+          this.graphics.lineBetween(
+            selectedStructure.x,
+            selectedStructure.y,
+            rallyPoint.x,
+            rallyPoint.y,
+          );
+          this.graphics.fillStyle(0xf0d58f, 0.24);
+          this.graphics.fillCircle(rallyPoint.x, rallyPoint.y, 13);
+          this.graphics.lineStyle(2, 0xf0d58f, 1);
+          this.graphics.strokeCircle(rallyPoint.x, rallyPoint.y, 9);
+          this.graphics.lineBetween(
+            rallyPoint.x - 6,
+            rallyPoint.y,
+            rallyPoint.x + 6,
+            rallyPoint.y,
+          );
+          this.graphics.lineBetween(
+            rallyPoint.x,
+            rallyPoint.y - 6,
+            rallyPoint.x,
+            rallyPoint.y + 6,
+          );
+        }
       }
     }
     const placementPosition = state.placement ?? this.controller.placementPreview;
@@ -120,41 +178,82 @@ export class SettlementScene extends Phaser.Scene {
     }
     const graphics = this.graphics;
     const type = object.type ?? object.id;
-    const colors = {
-      building: { base: 0xb97f55, roof: 0x684d41, accent: 0xe6bf79 },
-      road: { base: 0xc3b88f, roof: 0x8e876c, accent: 0xe5dcb6 },
-      bridge: { base: 0x9b7856, roof: 0x5d5547, accent: 0xd7b66e },
-    }[type];
+    const colors = OBJECT_PALETTE[type];
+    if (!colors) {
+      throw new RangeError(`No rendering palette exists for object type: ${type}`);
+    }
     const alpha = preview ? (locked ? 0.86 : 0.52) : 1;
     const width = object.width;
     const height = object.height;
 
     graphics.fillStyle(0x263b32, preview ? 0.12 : 0.24);
     graphics.fillEllipse(object.x + 5, object.y + height * 0.43, width * 1.22, height * 0.38);
-    graphics.fillStyle(colors.base, alpha);
-    graphics.fillRoundedRect(object.x - width / 2, object.y - height / 2, width, height, 5);
-    graphics.fillStyle(colors.roof, alpha);
-    if (type === "building" || type === "barracks") {
-      graphics.fillTriangle(
-        object.x - width / 2 - 5, object.y - height / 2 + 5,
-        object.x, object.y - height / 2 - 12,
-        object.x + width / 2 + 5, object.y - height / 2 + 5,
-      );
+    if (type === "farm") {
+      graphics.fillStyle(colors.base, alpha);
+      graphics.fillRoundedRect(object.x - width / 2, object.y - height / 2, width, height, 4);
+      graphics.fillStyle(0x544d3c, alpha);
+      for (let row = -2; row <= 2; row += 1) {
+        graphics.fillRect(object.x - width / 2 + 5, object.y + row * 10 - 1, width - 10, 3);
+      }
       graphics.fillStyle(colors.accent, alpha);
-      graphics.fillRect(object.x - 6, object.y - 2, 12, 19);
-      graphics.fillStyle(0x3e5548, alpha);
-      graphics.fillRect(object.x - width / 2 + 9, object.y - 3, 11, 12);
-      graphics.fillRect(object.x + width / 2 - 20, object.y - 3, 11, 12);
+      for (let row = -2; row <= 2; row += 1) {
+        for (let plant = -3; plant <= 3; plant += 1) {
+          graphics.fillCircle(object.x + plant * 10, object.y + row * 10, 2.4);
+        }
+      }
+    } else if (type === "well") {
+      graphics.fillStyle(colors.base, alpha);
+      graphics.fillCircle(object.x, object.y, width / 2);
+      graphics.fillStyle(colors.roof, alpha);
+      graphics.fillCircle(object.x, object.y, width / 2 - 7);
+      graphics.fillStyle(colors.accent, alpha);
+      graphics.fillCircle(object.x, object.y, width / 2 - 13);
+      graphics.lineStyle(3, colors.base, alpha);
+      graphics.lineBetween(object.x - 17, object.y - 17, object.x - 17, object.y - 28);
+      graphics.lineBetween(object.x + 17, object.y - 17, object.x + 17, object.y - 28);
+      graphics.lineBetween(object.x - 19, object.y - 28, object.x + 19, object.y - 28);
+    } else if (type === "watermill") {
+      this.drawBuilding(object, colors, alpha);
+      graphics.lineStyle(4, colors.roof, alpha);
+      graphics.strokeCircle(object.x + width / 2 - 4, object.y + 13, 17);
+      graphics.lineBetween(object.x + width / 2 - 21, object.y + 13, object.x + width / 2 + 13, object.y + 13);
+      graphics.lineBetween(object.x + width / 2 - 4, object.y - 4, object.x + width / 2 - 4, object.y + 30);
+      graphics.lineBetween(object.x + width / 2 - 16, object.y + 1, object.x + width / 2 + 8, object.y + 25);
+      graphics.lineBetween(object.x + width / 2 - 16, object.y + 25, object.x + width / 2 + 8, object.y + 1);
+    } else if (
+      type === "building"
+      || type === "barracks"
+      || type === "housing"
+      || type === "bakery"
+      || type === "market"
+    ) {
+      this.drawBuilding(object, colors, alpha);
       if (type === "barracks") {
         graphics.fillStyle(0xd0a367, alpha);
         graphics.fillRect(object.x - 3, object.y - height / 2 + 11, 6, 9);
+      } else if (type === "bakery") {
+        graphics.fillStyle(colors.roof, alpha);
+        graphics.fillRect(object.x + width / 2 - 18, object.y - height / 2 - 14, 11, 24);
+        graphics.fillStyle(colors.accent, alpha);
+        graphics.fillRoundedRect(object.x - 6, object.y + 3, 12, 15, 3);
+      } else if (type === "market") {
+        graphics.fillStyle(colors.accent, alpha);
+        graphics.fillRect(object.x - width / 2 + 5, object.y - 5, width - 10, 9);
+        graphics.fillStyle(colors.roof, alpha);
+        for (let stripe = -2; stripe <= 2; stripe += 1) {
+          graphics.fillRect(object.x + stripe * 12 - 3, object.y - 5, 6, 9);
+        }
       }
     } else if (type === "road") {
+      graphics.fillStyle(colors.base, alpha);
+      graphics.fillRoundedRect(object.x - width / 2, object.y - height / 2, width, height, 5);
       for (let mark = -2; mark <= 2; mark += 1) {
         graphics.fillStyle(colors.accent, alpha * 0.72);
         graphics.fillRect(object.x + mark * 13 - 3, object.y - 1, 7, 2);
       }
-    } else {
+    } else if (type === "bridge") {
+      graphics.fillStyle(colors.base, alpha);
+      graphics.fillRoundedRect(object.x - width / 2, object.y - height / 2, width, height, 5);
       for (let plank = -3; plank <= 3; plank += 1) {
         graphics.fillStyle(colors.accent, alpha * 0.8);
         graphics.fillRect(object.x + plank * 11 - 1, object.y - height / 2, 3, height);
@@ -164,6 +263,76 @@ export class SettlementScene extends Phaser.Scene {
     if (preview) {
       graphics.lineStyle(locked ? 3 : 2, locked ? 0xffd17e : 0xffe2a2, 0.95);
       graphics.strokeRoundedRect(object.x - width / 2 - 2, object.y - height / 2 - 2, width + 4, height + 4, 6);
+    }
+  }
+
+  drawBuilding(object, colors, alpha) {
+    const { x, y, width, height } = object;
+    const graphics = this.graphics;
+    graphics.fillStyle(colors.base, alpha);
+    graphics.fillRoundedRect(x - width / 2, y - height / 2, width, height, 5);
+    graphics.fillStyle(colors.roof, alpha);
+    graphics.fillTriangle(
+      x - width / 2 - 5, y - height / 2 + 5,
+      x, y - height / 2 - 12,
+      x + width / 2 + 5, y - height / 2 + 5,
+    );
+    graphics.fillStyle(colors.accent, alpha);
+    graphics.fillRect(x - 6, y - 2, 12, 19);
+    graphics.fillStyle(0x3e5548, alpha);
+    graphics.fillRect(x - width / 2 + 9, y - 3, 11, 12);
+    graphics.fillRect(x + width / 2 - 20, y - 3, 11, 12);
+  }
+
+  drawProductionProgress(state) {
+    for (const farm of state.objects.filter(({ type }) => type === "farm")) {
+      const watered = isFarmWatered(state, farm);
+      const progress = (state.farmProgress[farm.id] ?? 0) / 5000;
+      this.graphics.fillStyle(0x283e32, 0.85);
+      this.graphics.fillRoundedRect(farm.x - 29, farm.y + farm.height / 2 + 5, 58, 5, 2);
+      this.graphics.fillStyle(watered ? 0xc6d27c : 0x787057, 0.95);
+      this.graphics.fillRoundedRect(
+        farm.x - 29,
+        farm.y + farm.height / 2 + 5,
+        watered ? 58 * progress : 58,
+        5,
+        2,
+      );
+      if (!watered) {
+        this.graphics.lineStyle(2, 0xe6cc8b, 0.9);
+        this.graphics.strokeCircle(farm.x + farm.width / 2 - 3, farm.y - farm.height / 2 + 2, 5);
+      }
+    }
+
+    for (const mill of state.objects.filter(({ type }) => type === "watermill")) {
+      const besideRiver = isWatermillBesideRiver(mill);
+      const progress = (state.millProgress[mill.id] ?? 0) / 3000;
+      const hasCrops = state.crops >= 2;
+      this.graphics.fillStyle(0x283e32, 0.85);
+      this.graphics.fillRoundedRect(mill.x - 25, mill.y + mill.height / 2 + 7, 50, 5, 2);
+      this.graphics.fillStyle(besideRiver && hasCrops ? 0x9ac4b0 : 0x787057, 0.95);
+      this.graphics.fillRoundedRect(
+        mill.x - 25,
+        mill.y + mill.height / 2 + 7,
+        besideRiver && hasCrops ? 50 * progress : 0,
+        5,
+        2,
+      );
+    }
+
+    for (const bakery of state.objects.filter(({ type }) => type === "bakery")) {
+      const progress = (state.bakeryProgress[bakery.id] ?? 0) / 10000;
+      const hasGrain = state.grain >= 5;
+      this.graphics.fillStyle(0x283e32, 0.85);
+      this.graphics.fillRoundedRect(bakery.x - 25, bakery.y + bakery.height / 2 + 7, 50, 5, 2);
+      this.graphics.fillStyle(hasGrain ? 0xd99b58 : 0x787057, 0.95);
+      this.graphics.fillRoundedRect(
+        bakery.x - 25,
+        bakery.y + bakery.height / 2 + 7,
+        hasGrain ? 50 * progress : 0,
+        5,
+        2,
+      );
     }
   }
 

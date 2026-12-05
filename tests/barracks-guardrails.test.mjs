@@ -21,6 +21,7 @@ test("only one Warrior can be trained at a time", () => {
   const controller = completeInventoryItem("barracks");
   const [barracks] = controller.state.objects;
 
+  controller.state.bread = 6;
   controller.trainWarrior(barracks.id);
   assert.throws(() => controller.trainWarrior(barracks.id), /already training/);
 });
@@ -29,6 +30,7 @@ test("a Barracks cannot be deconstructed during Warrior training", () => {
   const controller = completeInventoryItem("barracks");
   const [barracks] = controller.state.objects;
 
+  controller.state.bread = 3;
   controller.trainWarrior(barracks.id);
   controller.toggleDeconstruction();
   assert.equal(controller.deconstructAt(barracks.x, barracks.y), false);
