@@ -94,5 +94,5 @@ test("the world map defines a winding river path", () => {
 
 test("Warrior training timing remains independent from the farming simulation", () => {
   const state = createGameState();
-  assert.equal(advanceWarriorTraining(state, 2000).warriors, 0);
+  assert.equal(advanceWarriorTraining(state, 2000).warriors, 1);
 });

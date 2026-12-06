@@ -32,9 +32,10 @@ test("the architect constructs inventory items and deconstructs completed object
   state = advanceConstruction(state, 10000);
   assert.equal(state.order.status, "completed");
   assert.equal(state.resources, 900);
-  assert.equal(state.objects.length, 1);
-  assert.equal(state.objects[0].type, "building");
+  assert.equal(state.objects.filter(({ type }) => type === "building").length, 1);
+  const building = state.objects.find(({ type }) => type === "building");
 
-  state = beginDeconstruction(state, state.objects[0].id);
-  assert.equal(state.objects.length, 0);
+  state = beginDeconstruction(state, building.id);
+  assert.equal(state.objects.filter(({ type }) => type === "building").length, 0);
+  assert.equal(state.objects.filter(({ type }) => type === "warrior").length, 1);
 });

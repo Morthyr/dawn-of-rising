@@ -16,6 +16,7 @@ function createControllerWithStructure(type, bread) {
     height: item.height,
   }];
   controller.state.nextObjectId = 2;
+  controller.state.warriors = 0;
   controller.state.bread = bread;
   assert.equal(controller.selectStructureAt(300, 250), true);
   return controller;

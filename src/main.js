@@ -14,6 +14,9 @@ const game = new Phaser.Game({
   height: 650,
   backgroundColor: "#758c62",
   scene: [new SettlementScene(controller)],
+  input: {
+    activePointers: 2,
+  },
   scale: {
     mode: Phaser.Scale.FIT,
     autoCenter: Phaser.Scale.CENTER_BOTH,

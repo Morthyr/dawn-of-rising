@@ -22,24 +22,23 @@ test("a completed Barracks produces exactly one Warrior after two seconds", () =
   controller.confirmPlacement();
   controller.advance(10000);
 
-  const barracks = controller.state.objects[0];
+  const barracks = controller.state.objects.find(({ type }) => type === "barracks");
   assert.equal(barracks.type, "barracks");
-  assert.equal(controller.state.warriors, 0);
+  assert.equal(controller.state.warriors, 1);
 
   controller.state.bread = 3;
   controller.trainWarrior(barracks.id);
   assert.equal(controller.state.training.progress, 0);
-  assert.equal(controller.state.warriors, 0);
+  assert.equal(controller.state.warriors, 1);
 
   controller.advanceTraining(1999);
   assert.equal(controller.state.training.progress, 1999 / 2000);
-  assert.equal(controller.state.warriors, 0);
+  assert.equal(controller.state.warriors, 1);
 
   controller.advanceTraining(1);
   assert.equal(controller.state.training, null);
-  assert.equal(controller.state.warriors, 1);
-  assert.equal(controller.state.objects.length, 2);
-  assert.equal(controller.state.objects[1].type, "warrior");
+  assert.equal(controller.state.warriors, 2);
+  assert.equal(controller.state.objects.filter(({ type }) => type === "warrior").length, 2);
 });
 
 test("unfinished construction and non-Barracks objects cannot train Warriors", () => {
@@ -53,5 +52,5 @@ test("unfinished construction and non-Barracks objects cannot train Warriors", (
 test("game-state advancement does not advance Warrior training", () => {
   let state = createGameState();
   state = advanceConstruction(state, 2000);
-  assert.equal(state.warriors, 0);
+  assert.equal(state.warriors, 1);
 });

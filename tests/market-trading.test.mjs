@@ -2,7 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { GameController } from "../src/game-controller.mjs";
-import { getInventoryItem, INVENTORY_ITEMS } from "../src/game-state.mjs";
+import {
+  getInventoryItem,
+  getMarketStock,
+  INVENTORY_ITEMS,
+} from "../src/game-state.mjs";
 
 function createMarketController() {
   const controller = new GameController();
@@ -45,6 +49,15 @@ test("selling one Crop, Grain, or Bread adds supplies at the stated price", () =
   assert.equal(controller.state.resources, 1085);
 });
 
+test("Market stock reports the currently available amounts", () => {
+  const controller = createMarketController();
+  controller.state.crops = 3;
+  controller.state.grain = 2;
+  controller.state.bread = 4;
+
+  assert.deepEqual(getMarketStock(controller.state), { crops: 3, grain: 2, bread: 4 });
+});
+
 test("buying Bread costs 75 supplies and adds one loaf", () => {
   const controller = createMarketController();
   controller.buyBreadAtMarket();
@@ -52,13 +65,25 @@ test("buying Bread costs 75 supplies and adds one loaf", () => {
   assert.equal(controller.state.bread, 1);
 });
 
+test("Market can purchase a Warrior for 1000 supplies", () => {
+  const controller = createMarketController();
+
+  controller.buyWarriorAtMarket();
+
+  assert.equal(controller.state.resources, 0);
+  assert.equal(controller.state.warriors, 2);
+  assert.equal(controller.state.objects.find(({ type }) => type === "warrior").health, 50);
+});
+
 test("Market trading requires a selected completed Market and available amounts", () => {
   const controller = new GameController();
   assert.throws(() => controller.sellAtMarket("crops"), /Select a completed Market/);
   assert.throws(() => controller.buyBreadAtMarket(), /Select a completed Market/);
+  assert.throws(() => controller.buyWarriorAtMarket(), /Select a completed Market/);
 
   const market = createMarketController();
   assert.throws(() => market.sellAtMarket("crops"), /Not enough Crops/);
   market.state.resources = 74;
   assert.throws(() => market.buyBreadAtMarket(), /Not enough supplies/);
+  assert.throws(() => market.buyWarriorAtMarket(), /Not enough supplies/);
 });

@@ -39,7 +39,7 @@ test("deconstruction mode clears placement and removes a selected completed obje
   controller.confirmPlacement();
   controller.advance(10000);
 
-  const [object] = controller.state.objects;
+  const object = controller.state.objects.find(({ type }) => type === "road");
   assert.equal(object.type, "road");
 
   controller.toggleDeconstruction();
@@ -47,5 +47,5 @@ test("deconstruction mode clears placement and removes a selected completed obje
   assert.equal(controller.state.selectedItem, null);
   assert.equal(controller.state.placement, null);
   assert.equal(controller.deconstructAt(object.x, object.y), true);
-  assert.equal(controller.state.objects.length, 0);
+  assert.equal(controller.state.objects.filter(({ type }) => type === "road").length, 0);
 });

@@ -1,4 +1,8 @@
-import { createGameState, INVENTORY_ITEMS } from "./game-state.mjs";
+import {
+  createGameState,
+  INVENTORY_ITEMS,
+  WOLF_SPAWN_MAX_DELAY,
+} from "./game-state.mjs";
 
 export const SAVE_GAME_KEY = "dawn-of-rising.save";
 
@@ -12,6 +16,9 @@ const PERSISTED_FIELDS = [
   "crops",
   "grain",
   "bread",
+  "breadHealingMode",
+  "wolves",
+  "wolfSpawnRemaining",
   "order",
   "training",
   "farmerTraining",
@@ -23,13 +30,30 @@ const PERSISTED_FIELDS = [
 ];
 
 export function saveGame(storage, state) {
+  storage.setItem(SAVE_GAME_KEY, JSON.stringify(createSavePayload(state)));
+}
+
+export function createSaveExport(state, trace, generatedAt = new Date().toISOString()) {
+  if (!Array.isArray(trace)) {
+    throw new TypeError("Combat trace must be an array.");
+  }
+  if (typeof generatedAt !== "string" || Number.isNaN(Date.parse(generatedAt))) {
+    throw new TypeError("Export timestamp must be a valid date string.");
+  }
+  return {
+    format: "dawn-of-rising-diagnostic",
+    formatVersion: 1,
+    generatedAt,
+    save: createSavePayload(state),
+    trace: trace.map((sample) => JSON.parse(JSON.stringify(sample))),
+  };
+}
+
+function createSavePayload(state) {
   const savedState = Object.fromEntries(
     PERSISTED_FIELDS.map((field) => [field, state[field]]),
   );
-  storage.setItem(SAVE_GAME_KEY, JSON.stringify({
-    version: SAVE_VERSION,
-    state: savedState,
-  }));
+  return { version: SAVE_VERSION, state: savedState };
 }
 
 export function loadGame(storage) {
@@ -53,6 +77,10 @@ export function loadGame(storage) {
   return {
     ...initialState,
     ...save.state,
+    wolfSpawnRemaining: Math.min(
+      save.state.wolfSpawnRemaining ?? initialState.wolfSpawnRemaining,
+      WOLF_SPAWN_MAX_DELAY,
+    ),
     selectedItem: null,
     selectedCost: 0,
     placement: null,
@@ -89,6 +117,14 @@ function isValidSave(save) {
     !isFinitePoint(state.architect)
     || !Array.isArray(state.objects)
     || !state.objects.every(isValidObject)
+    || (state.wolves !== undefined && (
+      !Array.isArray(state.wolves) || !state.wolves.every(isValidWolf)
+    ))
+    || (state.wolfSpawnRemaining !== undefined && (
+      !Number.isFinite(state.wolfSpawnRemaining) || state.wolfSpawnRemaining < 0
+    ))
+    || (state.breadHealingMode !== undefined
+      && !["auto", "on", "off"].includes(state.breadHealingMode))
     || !isValidPointMap(state.rallyPoints)
     || !isValidProgressMap(state.farmProgress)
     || !isValidProgressMap(state.millProgress)
@@ -100,6 +136,17 @@ function isValidSave(save) {
     return false;
   }
   return true;
+}
+
+function isValidWolf(wolf) {
+  return isRecord(wolf)
+    && Number.isInteger(wolf.id)
+    && wolf.type === "wolf"
+    && isFinitePoint(wolf.position)
+    && Number.isFinite(wolf.health)
+    && wolf.health > 0
+    && Number.isFinite(wolf.attackElapsed)
+    && wolf.attackElapsed >= 0;
 }
 
 function isValidObject(object) {

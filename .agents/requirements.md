@@ -13,6 +13,90 @@
 
 Add each task's concrete requirements and acceptance criteria here before changing game code. Keep completed entries as a concise history; revise or supersede them when the user changes scope.
 
+#### Configurable automatic Warrior Bread healing
+
+- Requirement: Bread healing has three modes: Auto (the default, active only while the settlement has more than 5 Bread), On (heals while resting whenever at least 1 Bread is available), and Off (never consumes Bread to heal). The player can cycle between these modes from the interface.
+- Acceptance check: Focused tests verify the default Auto threshold, explicit On/Off behavior, mode cycling, and save/load persistence. Existing rest-healing, combat, full tests, and production build must pass.
+- Component research: The installed Phaser 4.2.1 framework is actively maintained and MIT-licensed ([repository](https://github.com/phaserjs/phaser), [license](https://github.com/phaserjs/phaser/blob/v4.2.1/LICENSE.md)), but it does not fit this rule: the current HUD uses native HTML controls, while the mode must remain deterministic and persist in game saves. Reuse those existing controls and state systems; no extra component or dependency is justified.
+- Status: Complete (Auto is default and reserves 5 Bread; On and Off override it; the UI cycles modes and save/load preserves them, including defaulting older saves to Auto; all 102 tests and the production build pass)
+
+#### Starting Warrior and passive health regeneration
+
+- Requirement: A new settlement begins with one level-1 Warrior at full health. An injured Warrior regenerates 1 HP every 5 seconds, up to its current level-based maximum health.
+- Acceptance check: Focused tests verify the starting Warrior's count, stats, and unique ID; regeneration does not trigger before 5 seconds, triggers at the interval, and stops at maximum HP. Existing Bread recovery, combat, save/load, full tests, and production build must pass.
+- Component research: Phaser 4.2.1 is the installed, actively maintained HTML5 engine (MIT; [repository](https://github.com/phaserjs/phaser), [license](https://github.com/phaserjs/phaser/blob/v4.2.1/LICENSE.md)). Phaser's [Scene Clock](https://docs.phaser.io/api-documentation/class/time-clock) supports repeating timers, but it is scene-scoped and does not own saveable simulation state. Reuse the existing deterministic game-state timer instead; no new dependency or engine timer is appropriate.
+- Status: Complete (new games start with one full-health level-1 Warrior; passive regeneration restores 1 HP per five seconds, is capped at maximum health, and persists across saves; all 97 tests and the production build pass)
+
+#### Double Wolf spawn interval
+
+- Requirement: Wolf packs spawn at random intervals between 20 and 30 seconds, twice the previous 10–15 second interval. Existing pack size and combat behavior remain unchanged.
+- Acceptance check: Focused deterministic tests verify both initial and subsequent spawn delays stay within the inclusive 20,000–30,000 ms range, and existing pack/combat behavior, full test suite, and production build pass.
+- Component research: Reuse the current deterministic spawn-timer and injected randomness; no new component or dependency is needed.
+- Status: Complete (initial and recurring spawn-delay boundary tests, save timer cap, and full behavior suite pass; 94 tests and production build pass)
+
+#### Drag to pan the zoomed camera
+
+- Requirement: When the map is zoomed in, dragging with a mouse or one finger pans the camera so the player can inspect different parts of the world. A press/release without a drag continues to select/place as before, and two-finger pinch zoom remains supported.
+- Acceptance check: Focused camera tests verify drag deltas move the camera in the expected direction scaled by zoom; scene input distinguishes drag from tap and preserves touch pinch handling. Full tests and production build must pass.
+- Component research: Reuse the installed Phaser 4.2.1 scene pointer events and camera scroll; Phaser's official [Input guide](https://docs.phaser.io/phaser/concepts/input) covers pointer events and its [Camera API](https://docs.phaser.io/api-documentation/class/cameras-scene2d-camera) exposes camera scrolling. No extra dependency is required.
+- Status: Complete (drag pan uses zoom-scaled camera scrolling; tap/pinch paths preserved; focused camera tests and production build pass)
+
+#### Warrior Bread recovery, level scaling, and Stomp
+
+- Requirement: While resting after a kill, a Warrior may consume one available Bread and restore health to its level-based maximum. A Warrior's maximum health is 50 at level 1 and increases by 10 per level; kill fatigue starts at 5 seconds and decreases by 0.1 seconds per level to a minimum of zero. At level 5, a Warrior unlocks Stomp, which deals 8 damage to every Wolf within 60 units, on a separate 5-second cooldown from sword attacks.
+- Acceptance check: Focused simulation and controller tests verify Bread is consumed only while resting and only when injured, health restores to the level maximum, level scaling and fatigue changes are applied, Stomp unlocks at level 5, affects all Wolves within radius but not outside, and its cooldown is independent of sword attacks. Save/load, full tests, and production build must pass.
+- Component research: Reuse the existing deterministic combat simulation, game state, and Phaser rendering. These game-specific health, recovery, and area-attack rules do not require a separate combat dependency.
+- Status: Complete (rest Bread healing, health gain on level-up, level-based fatigue, level-5 area Stomp, independent cooldown and save persistence pass; 93 tests and production build pass)
+
+#### Downloadable save with combat diagnostics and stuck-fight investigation
+
+- Requirement: The player can download a JSON file containing the current save and a bounded recent combat trace. The trace shows each Warrior's health, position, level, XP, fatigue, cooldown, distance and current target, and each Wolf's health, position, cooldown, distance and target. A nearby Warrior and multiple Wolves continue exchanging attacks through normal frame-sized updates, including distances subject to floating-point rounding; accumulated Wolf counts do not stall the main game loop.
+- Acceptance check: Focused tests verify the trace exports beside a valid save, contains live combat state/target IDs, remains bounded, a Warrior and at least two Wolves make combat progress in frame-sized updates including at the attack-range boundary, and an update with 1,500 Wolves completes in under 250 ms. Existing save/load and combat tests, full suite, and production build must pass.
+- Component research: Reuse the game's deterministic simulation and browser-standard APIs. MDN documents JSON content with the [Blob constructor](https://developer.mozilla.org/en-US/docs/Web/API/Blob), creating an object URL with [URL.createObjectURL](https://developer.mozilla.org/en-US/docs/Web/API/URL/createObjectURL_static), downloading same-origin blob URLs with the [anchor `download` attribute](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/a#download), and releasing the URL with [URL.revokeObjectURL](https://developer.mozilla.org/en-US/docs/Web/API/URL/revokeObjectURL_static). No extra dependency is needed.
+- Status: Complete (download trace exposed a 30.000000000000004-unit range deadlock; tolerant combat-range checks fix it. Boundary and 1,500-Wolf performance tests pass; 84 tests and production build pass)
+
+#### Wolf removal and Warrior progression in live combat
+
+- Requirement: A dead Wolf disappears from the active game state and its death is visually distinguishable when other pack members survive. Warriors gain one XP per landed hit during normal frame-sized updates, show their current XP and level, and level up when the current XP threshold is reached; leveling increases their damage.
+- Acceptance check: Focused tests verify pack members spawn far enough apart to distinguish (at least 32 world units center-to-center), frame-sized controller combat removes dead Wolves, and an actual XP threshold crossing increases next-hit damage. The full test suite and production build must pass.
+- Component research: Reused the project's Phaser 4.2.1 scene manager and deterministic combat simulation. The [official Scene guide](https://docs.phaser.io/phaser/concepts/scenes) documents that Phaser's Scene Manager updates and renders scenes; the existing state-changed listener redraws the world on each controller update. Phaser is [MIT-licensed](https://github.com/phaserjs/phaser/blob/v4.2.1/LICENSE.md); no extra dependency or replacement simulation is warranted.
+- Status: Complete (pack-spacing regression now passes; frame-sized combat test confirms Wolf removal, level 3 progression, and increased damage; 79 tests and production build pass)
+
+#### Market availability, feedback, and Warrior purchase
+
+- Requirement: Market controls show current stock for each sellable good and update immediately after trades. Trade feedback clears automatically instead of remaining indefinitely. A selected completed Market can sell one Crop (+10 supplies), Grain (+25), or Bread (+50), buy Bread for 75 supplies, and buy one Warrior for 1,000 supplies. Warrior purchase requires a completed Market and sufficient supplies and adds a Warrior to the settlement.
+- Acceptance check: Focused tests verify stock labels update after each trade, the Warrior purchase cost/stocking and insufficient-funds behavior, and market feedback expiration. Existing trading and production behavior, full tests, and build must pass.
+- Component research: Reuse the current game-state/controller and browser timeout APIs; no added dependency is needed.
+- Status: Complete (focused Market and feedback tests pass; full suite and build pass)
+
+#### River crossing and bridge access
+
+- Requirement: The river is impassable to architects, Warriors, wolves, and construction routes unless a completed Bridge spans the crossing. Existing placements/movement that do not cross water remain valid. A bridge does not permit crossing at other river locations.
+- Acceptance check: Focused world-map tests verify a crossing is blocked without a bridge, is permitted through a bridge spanning the crossing, and remains blocked elsewhere. Construction and unit movement must not traverse an unbridged river. Existing construction and river rendering behavior must remain valid.
+- Component research: Reuse the existing river polyline, Phaser pointer/update loop, and game state; no movement/navigation dependency is required for the prototype's direct routes.
+- Status: Complete (focused route and Bridge construction tests pass; full suite and build pass)
+
+#### Wolves and autonomous combat
+
+- Requirement: Wolves spawn at randomized intervals of 20–30 seconds and move toward targets. Warriors move toward reachable Wolves, fight them, and display attack feedback. Clicking a Warrior selects it and shows its current target. Each successful hit earns 1 XP; level 1 requires 10 XP, each later level requires 1.2 times the previous level's XP requirement, and each level grants +1 damage. After killing a Wolf, a Warrior rests for 5 seconds and cannot move or attack. Warriors have 50 HP and attack each second for 3–5 base damage, with a 5% chance to deal 7 base damage as a killing blow; Wolves have 10 HP, deal 1 damage every 2.5 seconds, and target Warriors then Farms then Housing. Combat and spawn timing are deterministic in tests through injected randomness.
+- Acceptance check: Focused simulation/controller tests verify randomized 20–30 second spawns, movement toward valid targets without crossing unbridged water, target display selection, visible attack feedback, XP per successful hit and escalating level thresholds/damage, and the 5-second post-kill rest. Preserve wolf target priority, combat timing, save/load, full suite, and production build.
+- Component research: Phaser 4.2.1's [official Arcade Physics documentation](https://docs.phaser.io/phaser/concepts/physics/arcade) supports top-down motion; the [official Phaser repository](https://github.com/phaserjs/phaser) is actively maintained and [MIT-licensed](https://github.com/phaserjs/phaser/blob/v4.2.1/LICENSE.md). Since the current game uses deterministic pure-state simulation and bridge-specific route checks, reuse Phaser's existing scene clock/rendering with simulation movement rather than introducing a second physics model or dependency.
+- Status: Complete (focused movement, target display, XP/level, fatigue, Bridge routing, and save tests pass; 69 total tests and production build pass)
+
+#### Zoom, Wolf packs, structure attacks, and fatigue indicator
+
+- Requirement: The player can zoom the map in and out with the mouse wheel while retaining usable map interaction. Each randomized 20–30 second Wolf spawn creates a pack of three Wolves. Wolves can attack completed settlement structures (not only Warriors, Farms, and Housing), retaining Warrior-first targeting. A Warrior in its post-kill 5-second fatigue state displays a visible `zZz` indicator above it.
+- Acceptance check: Focused tests verify bounded wheel zoom behavior, exactly three Wolves per spawn, Wolf damage/removal against additional structure types with Warrior priority retained, and fatigue indicator visibility only while resting. Full test suite and production build must pass.
+- Component research: Reuse the installed Phaser 4.2.1 camera zoom/wheel input and existing simulation/rendering. Phaser is documented in the previous combat entry; no additional package is needed.
+- Status: Complete (73 tests pass; production build succeeds)
+
+#### Reliable combat lifecycle and mobile zoom
+
+- Requirement: A Warrior's kill fatigue counts down exactly once per elapsed second, visibly reaches zero, then resumes movement and attacks. Combat simulation advances reliably with normal frame-sized deltas and does not leave living targets permanently stuck or permit attacks to be silently skipped. Selecting a Warrior explains its rest countdown and target Wolf's remaining HP. Map zoom works both with mouse wheel and mobile two-finger pinch, preserving pointer-centered zoom and existing map taps.
+- Acceptance check: Focused tests exercise repeated pack kills across fatigue expiry with frame-sized controller updates, ensure Wolves continue taking damage and can be removed, verify the displayed rest/target-health status and XP timing, and verify pinch zoom direction/bounds. Full suite and production build must pass.
+- Component research: Reuse Phaser 4.2.1 camera and touch pointers; the [official Input guide](https://docs.phaser.io/phaser/concepts/input) documents its unified mouse/touch pointer events, and the [Pointer API](https://docs.phaser.io/api-documentation/class/input-pointer) documents `isDown` and touch pointers. Reuse the existing deterministic combat simulation; no new dependency.
+- Status: Complete (focused frame-update combat lifecycle and pinch zoom tests pass; 77 tests and production build pass)
+
 #### Bread costs for unit training
 
 - Requirement: Training a Farmer consumes 1 Bread, and training a Warrior consumes 3 Bread. Training must fail without consuming anything if there is not enough Bread; successful training deducts Bread when training starts, and the existing 2-second training duration remains unchanged.

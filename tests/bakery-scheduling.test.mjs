@@ -8,6 +8,7 @@ test("Bakery has a prototype construction cost and only works while Grain is ava
   assert.equal(getInventoryItem("bakery").cost, 140);
 
   const controller = new GameController();
+  controller.state.wolfSpawnRemaining = 100000;
   controller.selectItem("bakery");
   controller.placeAt({ x: 400, y: 300 });
   controller.confirmPlacement();

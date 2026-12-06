@@ -3,8 +3,12 @@ import {
   getInventoryItem,
   isConstructionActive,
   isFarmWatered,
+  getWarriorMaximumHealth,
   isWatermillBesideRiver,
 } from "./game-state.mjs";
+import { getWheelZoom, getZoomAtPoint, panCamera } from "./camera-zoom.mjs";
+import { getFatigueIndicator } from "./combat-visuals.mjs";
+import { getPinchZoom } from "./pinch-zoom.mjs";
 import { OBJECT_PALETTE } from "./object-visuals.mjs";
 import { RIVER_POINTS } from "./world-map.mjs";
 
@@ -13,40 +17,150 @@ export class SettlementScene extends Phaser.Scene {
     super("settlement");
     this.controller = controller;
     this.graphics = null;
+    this.fatigueLabels = new Map();
+    this.pendingTouchTap = null;
+    this.pinchGesture = null;
+    this.panGesture = null;
     this.refreshWorld = () => this.paintWorld();
   }
 
   create() {
     this.graphics = this.add.graphics();
-    this.input.on("pointermove", (pointer) => {
+    const camera = this.cameras.main;
+    camera.setBounds(0, 0, 980, 650);
+    this.input.on("wheel", (pointer, _gameObjects, _deltaX, deltaY) => {
+      const zoom = getWheelZoom(camera.zoom, deltaY);
+      if (zoom === camera.zoom) {
+        return;
+      }
+      getZoomAtPoint(camera, zoom, pointer.x, pointer.y);
+    });
+    this.input.on("pointerdown", (pointer) => {
+      this.pendingTouchTap = { id: pointer.id };
+      this.panGesture = camera.zoom > 1
+        ? {
+          id: pointer.id,
+          startX: pointer.x,
+          startY: pointer.y,
+          lastX: pointer.x,
+          lastY: pointer.y,
+          moved: false,
+        }
+        : null;
+      const activeTouches = this.getActiveTouchPointers();
+      if (pointer.wasTouch && activeTouches.length >= 2) {
+        this.pendingTouchTap = null;
+        this.panGesture = null;
+        const [first, second] = activeTouches;
+        this.pinchGesture = {
+          startZoom: camera.zoom,
+          startDistance: Math.hypot(first.x - second.x, first.y - second.y),
+        };
+      }
+    });
+    this.input.on("pointerup", (pointer) => {
       if (
-        this.controller.state.selectedItem
+        this.pendingTouchTap?.id === pointer.id
+        && !this.pinchGesture
+        && !this.panGesture?.moved
+      ) {
+        this.handleMapPointer(pointer);
+      }
+      if (this.pendingTouchTap?.id === pointer.id) {
+        this.pendingTouchTap = null;
+      }
+      if (this.panGesture?.id === pointer.id) {
+        this.panGesture = null;
+      }
+      if (pointer.wasTouch && this.getActiveTouchPointers().length < 2) {
+        this.pinchGesture = null;
+      }
+    });
+    this.input.on("pointermove", (pointer) => {
+      this.updatePinchZoom(camera);
+      const panning = this.updateCameraPan(pointer, camera);
+      if (
+        !panning
+        && !this.panGesture?.moved
+        && !this.pinchGesture
+        && this.controller.state.selectedItem
         && !this.controller.deconstructionMode
         && !this.controller.constructionActive
       ) {
         this.controller.previewPlacement({ x: pointer.worldX, y: pointer.worldY });
       }
     });
-    this.input.on("pointerdown", (pointer) => {
-      if (this.controller.deconstructionMode) {
-        this.controller.deconstructAt(pointer.worldX, pointer.worldY);
-      } else if (this.controller.rallyPointMode) {
-        this.controller.selectStructureAt(pointer.worldX, pointer.worldY);
-      } else if (this.controller.state.selectedItem && !this.controller.constructionActive) {
-        this.controller.placeAt({ x: pointer.worldX, y: pointer.worldY });
-      } else {
-        this.controller.selectStructureAt(pointer.worldX, pointer.worldY);
-      }
-    });
     this.controller.addEventListener("state-changed", this.refreshWorld);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.controller.removeEventListener("state-changed", this.refreshWorld);
+      for (const label of this.fatigueLabels.values()) {
+        label.destroy();
+      }
+      this.fatigueLabels.clear();
+      this.pendingTouchTap = null;
+      this.pinchGesture = null;
+      this.panGesture = null;
     });
     this.paintWorld();
   }
 
+  getActiveTouchPointers() {
+    return [this.input.pointer1, this.input.pointer2].filter((pointer) => (
+      pointer?.isDown && pointer.wasTouch
+    ));
+  }
+
+  updatePinchZoom(camera) {
+    if (!this.pinchGesture) {
+      return;
+    }
+    const [first, second] = this.getActiveTouchPointers();
+    if (!first || !second) {
+      return;
+    }
+    const distance = Math.hypot(first.x - second.x, first.y - second.y);
+    const midpointX = (first.x + second.x) / 2;
+    const midpointY = (first.y + second.y) / 2;
+    const zoom = getPinchZoom(
+      this.pinchGesture.startZoom,
+      this.pinchGesture.startDistance,
+      distance,
+    );
+    getZoomAtPoint(camera, zoom, midpointX, midpointY);
+  }
+
+  updateCameraPan(pointer, camera) {
+    const gesture = this.panGesture;
+    if (!gesture || gesture.id !== pointer.id) {
+      return false;
+    }
+
+    const totalX = pointer.x - gesture.startX;
+    const totalY = pointer.y - gesture.startY;
+    if (!gesture.moved && Math.hypot(totalX, totalY) < 4) {
+      return false;
+    }
+    gesture.moved = true;
+    panCamera(camera, pointer.x - gesture.lastX, pointer.y - gesture.lastY);
+    gesture.lastX = pointer.x;
+    gesture.lastY = pointer.y;
+    return true;
+  }
+
+  handleMapPointer(pointer) {
+    if (this.controller.deconstructionMode) {
+      this.controller.deconstructAt(pointer.worldX, pointer.worldY);
+    } else if (this.controller.rallyPointMode) {
+      this.controller.selectStructureAt(pointer.worldX, pointer.worldY);
+    } else if (this.controller.state.selectedItem && !this.controller.constructionActive) {
+      this.controller.placeAt({ x: pointer.worldX, y: pointer.worldY });
+    } else {
+      this.controller.selectStructureAt(pointer.worldX, pointer.worldY);
+    }
+  }
+
   update(_time, delta) {
-    if (this.controller.workActive) {
+    if (this.controller.workActive || Number.isFinite(this.controller.state.wolfSpawnRemaining)) {
       this.controller.advance(delta);
     }
   }
@@ -114,7 +228,30 @@ export class SettlementScene extends Phaser.Scene {
     for (const object of state.objects) {
       this.drawObject(object, false);
     }
+    for (const wolf of state.wolves) {
+      this.drawObject(wolf, false);
+    }
+    this.updateFatigueLabels(state);
+    this.drawAttackEffects(state);
+    this.drawStompEffects(state);
     this.drawProductionProgress(state);
+    const selectedWarrior = state.objects.find(({ id, type }) => (
+      id === this.controller.selectedUnitId && type === "warrior"
+    ));
+    if (selectedWarrior) {
+      this.graphics.lineStyle(2, 0xffd17e, 0.95);
+      this.graphics.strokeCircle(selectedWarrior.x, selectedWarrior.y + 7, 23);
+      const target = this.controller.selectedWarriorTarget;
+      if (target) {
+        this.graphics.lineStyle(2, 0xffd17e, 0.8);
+        this.graphics.lineBetween(
+          selectedWarrior.x,
+          selectedWarrior.y,
+          target.position.x,
+          target.position.y,
+        );
+      }
+    }
     if (this.controller.selectedStructureId !== null) {
       const selectedStructure = state.objects.find(
         ({ id }) => id === this.controller.selectedStructureId,
@@ -174,6 +311,12 @@ export class SettlementScene extends Phaser.Scene {
   drawObject(object, preview, locked = false) {
     if (object.type === "warrior") {
       this.drawArchitect(object);
+      this.drawHealthBar(object, object.x, object.y - 20);
+      return;
+    }
+    if (object.type === "wolf") {
+      this.drawWolf(object.position);
+      this.drawHealthBar(object, object.position.x, object.position.y - 18);
       return;
     }
     const graphics = this.graphics;
@@ -259,10 +402,104 @@ export class SettlementScene extends Phaser.Scene {
         graphics.fillRect(object.x + plank * 11 - 1, object.y - height / 2, 3, height);
       }
     }
-
+    if (Number.isFinite(object.health) && object.health < 100) {
+      this.drawHealthBar(object, object.x, object.y - height / 2 - 8);
+    }
     if (preview) {
       graphics.lineStyle(locked ? 3 : 2, locked ? 0xffd17e : 0xffe2a2, 0.95);
       graphics.strokeRoundedRect(object.x - width / 2 - 2, object.y - height / 2 - 2, width + 4, height + 4, 6);
+    }
+  }
+
+  drawWolf({ x, y }) {
+    const graphics = this.graphics;
+    graphics.fillStyle(0x263b32, 0.3);
+    graphics.fillEllipse(x, y + 9, 35, 12);
+    graphics.fillStyle(0x574b43, 1);
+    graphics.fillEllipse(x - 2, y + 1, 25, 16);
+    graphics.fillCircle(x + 10, y - 5, 8);
+    graphics.fillTriangle(x + 7, y - 10, x + 7, y - 18, x + 13, y - 11);
+    graphics.fillTriangle(x + 13, y - 10, x + 18, y - 16, x + 18, y - 7);
+    graphics.fillStyle(0xd0a367, 1);
+    graphics.fillCircle(x + 13, y - 6, 1.5);
+    graphics.fillRect(x - 11, y + 6, 4, 9);
+    graphics.fillRect(x + 2, y + 6, 4, 9);
+  }
+
+  drawHealthBar(entity, x, y) {
+    const maximumHealth = entity.type === "wolf"
+      ? 10
+      : entity.type === "warrior"
+        ? getWarriorMaximumHealth(entity)
+        : 100;
+    const width = entity.type === "wolf" ? 28 : entity.type === "warrior" ? 24 : 38;
+    const health = Number.isFinite(entity.health) ? entity.health : maximumHealth;
+    this.graphics.fillStyle(0x26312c, 0.9);
+    this.graphics.fillRoundedRect(x - width / 2, y, width, 4, 2);
+    this.graphics.fillStyle(entity.type === "wolf" ? 0xb86c57 : 0x9dae72, 1);
+    this.graphics.fillRoundedRect(
+      x - width / 2,
+      y,
+      width * Math.max(0, health / maximumHealth),
+      4,
+      2,
+    );
+  }
+
+  updateFatigueLabels(state) {
+    const warriors = state.objects.filter(({ type }) => type === "warrior");
+    const warriorIds = new Set(warriors.map(({ id }) => id));
+    for (const [id, label] of this.fatigueLabels) {
+      if (!warriorIds.has(id)) {
+        label.destroy();
+        this.fatigueLabels.delete(id);
+      }
+    }
+
+    for (const warrior of warriors) {
+      let label = this.fatigueLabels.get(warrior.id);
+      if (!label) {
+        label = this.add.text(warrior.x, warrior.y - 28, "", {
+          fontFamily: "Georgia, serif",
+          fontSize: "13px",
+          fontStyle: "bold",
+          color: "#f3dfac",
+          stroke: "#263b32",
+          strokeThickness: 3,
+        }).setOrigin(0.5).setDepth(10);
+        this.fatigueLabels.set(warrior.id, label);
+      }
+      label.setPosition(warrior.x, warrior.y - 28);
+      label.setText(getFatigueIndicator(warrior));
+      label.setVisible(warrior.fatigueRemaining > 0);
+    }
+  }
+
+  drawAttackEffects(state) {
+    for (const attacker of [...state.objects, ...state.wolves]) {
+      if (attacker.attackEffectRemaining <= 0 || !attacker.attackTargetPosition) {
+        continue;
+      }
+      const { x, y } = attacker.attackTargetPosition;
+      this.graphics.lineStyle(4, attacker.type === "warrior" ? 0xffe6a3 : 0xe7a18d, 0.95);
+      this.graphics.lineBetween(x - 9, y + 9, x + 9, y - 9);
+      this.graphics.lineStyle(2, 0xffffff, 0.9);
+      this.graphics.lineBetween(x - 5, y + 8, x + 8, y - 5);
+    }
+  }
+
+  drawStompEffects(state) {
+    for (const warrior of state.objects) {
+      if (
+        warrior.type !== "warrior"
+        || warrior.stompEffectRemaining <= 0
+        || !warrior.stompPosition
+      ) {
+        continue;
+      }
+      const progress = warrior.stompEffectRemaining / 240;
+      this.graphics.lineStyle(4, 0xf3d77e, progress);
+      this.graphics.strokeCircle(warrior.stompPosition.x, warrior.stompPosition.y, 60);
     }
   }
 

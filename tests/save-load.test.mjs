@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import { GameController } from "../src/game-controller.mjs";
 import {
+  createSaveExport,
   loadGame,
   saveGame,
 } from "../src/save-game.mjs";
@@ -86,6 +87,121 @@ test("loading malformed save data fails explicitly", () => {
     },
   };
   assert.throws(() => loadGame(storage), /Invalid save data/);
+});
+
+test("save and load preserve Wolves, combat health, and the next spawn timer", () => {
+  const source = new GameController();
+  source.state.objects = [{
+    id: 1,
+    type: "warrior",
+    x: 300,
+    y: 300,
+    width: 22,
+    height: 32,
+    health: 37,
+    attackElapsed: 450,
+    level: 3,
+    xp: 4,
+    xpToNextLevel: 15,
+    fatigueRemaining: 2500,
+  }];
+  source.state.warriors = 1;
+  source.state.wolves = [{
+    id: 2,
+    type: "wolf",
+    position: { x: 310, y: 300 },
+    health: 6,
+    attackElapsed: 1200,
+  }];
+  source.state.wolfSpawnRemaining = 11800;
+  source.state.nextObjectId = 3;
+
+  const storage = createStorage();
+  saveGame(storage, source.state);
+  const loaded = loadGame(storage);
+
+  assert.deepEqual(loaded.wolves, source.state.wolves);
+  assert.equal(loaded.objects[0].health, 37);
+  assert.equal(loaded.objects[0].attackElapsed, 450);
+  assert.equal(loaded.objects[0].level, 3);
+  assert.equal(loaded.objects[0].xp, 4);
+  assert.equal(loaded.objects[0].xpToNextLevel, 15);
+  assert.equal(loaded.objects[0].fatigueRemaining, 2500);
+  assert.equal(loaded.wolfSpawnRemaining, 11800);
+});
+
+test("save and load preserve Warrior recovery and Stomp cooldown state", () => {
+  const source = new GameController();
+  source.state.objects = [{
+    id: 1,
+    type: "warrior",
+    x: 300,
+    y: 300,
+    width: 22,
+    height: 32,
+    health: 75,
+    level: 5,
+    xp: 1,
+    xpToNextLevel: 25,
+    fatigueRemaining: 3000,
+    healthRegenElapsed: 4250,
+    restBreadConsumed: true,
+    stompCooldownRemaining: 2750,
+    stompEffectRemaining: 120,
+    stompPosition: { x: 300, y: 300 },
+  }];
+  const storage = createStorage();
+  saveGame(storage, source.state);
+
+  assert.deepEqual(loadGame(storage).objects, source.state.objects);
+});
+
+test("save export includes a timestamped combat trace beside a valid loadable save", () => {
+  const source = new GameController();
+  source.state.objects = [{
+    id: 1,
+    type: "warrior",
+    x: 300,
+    y: 300,
+    width: 22,
+    height: 32,
+    health: 42,
+    level: 2,
+    xp: 3,
+    xpToNextLevel: 12,
+    fatigueRemaining: 1500,
+  }];
+  source.state.wolves = [{
+    id: 2,
+    type: "wolf",
+    position: { x: 330, y: 300 },
+    health: 6,
+    attackElapsed: 500,
+  }];
+  const trace = [{
+    simulationMs: 250,
+    deltaMs: 16,
+    warriors: [{ id: 1, health: 42, level: 2, xp: 3, fatigueRemaining: 1500, targetWolfId: 2 }],
+    wolves: [{ id: 2, health: 6, targetObjectId: 1 }],
+  }];
+
+  const bundle = createSaveExport(source.state, trace, "2026-12-06T00:00:00.000Z");
+  const storage = createStorage();
+  storage.setItem("dawn-of-rising.save", JSON.stringify(bundle.save));
+
+  assert.equal(bundle.format, "dawn-of-rising-diagnostic");
+  assert.equal(bundle.generatedAt, "2026-12-06T00:00:00.000Z");
+  assert.deepEqual(loadGame(storage).wolves, source.state.wolves);
+  assert.deepEqual(bundle.trace, trace);
+});
+
+test("loading an older save caps a Wolf timer at the current maximum interval", () => {
+  const source = new GameController();
+  source.state.wolfSpawnRemaining = 37800;
+  const storage = createStorage();
+  saveGame(storage, source.state);
+
+  assert.equal(loadGame(storage).wolfSpawnRemaining, 30000);
 });
 
 test("loading a saved settlement clears transient placement and selection modes", () => {

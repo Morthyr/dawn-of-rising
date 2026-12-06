@@ -1,4 +1,8 @@
-import { isNearRiver } from "./world-map.mjs";
+import {
+  canTraverseSegment,
+  getTraversalWaypoint,
+  isNearRiver,
+} from "./world-map.mjs";
 
 export const INVENTORY_ITEMS = Object.freeze([
   Object.freeze({ id: "building", name: "Outpost", cost: 100, width: 68, height: 58 }),
@@ -21,6 +25,10 @@ export const MARKET_SELL_PRICES = Object.freeze({
 export const MARKET_BREAD_PRICE = 75;
 export const WARRIOR_BREAD_COST = 3;
 export const FARMER_BREAD_COST = 1;
+export const MARKET_WARRIOR_PRICE = 1000;
+export const WARRIOR_MAX_HEALTH = 50;
+export const BREAD_HEALING_MODES = Object.freeze(["auto", "on", "off"]);
+export const BREAD_HEALING_RESERVE = 5;
 
 const WALK_SPEED = 300;
 const CONSTRUCTION_DURATION = 3200;
@@ -33,20 +41,69 @@ const CROPS_PER_GRAIN = 2;
 const GRAIN_PER_BREAD = 5;
 const WELL_WATERING_RANGE = 180;
 const WATERMILL_RIVER_RANGE = 180;
+const WOLF_SPAWN_MIN = 20000;
+export const WOLF_SPAWN_MAX_DELAY = 30000;
+const WOLF_SPAWN_POINTS = Object.freeze([
+  Object.freeze({ x: 45, y: 55 }),
+  Object.freeze({ x: 930, y: 55 }),
+  Object.freeze({ x: 45, y: 600 }),
+  Object.freeze({ x: 930, y: 600 }),
+]);
+const WOLF_MAX_HEALTH = 10;
+const WOLF_ATTACK_INTERVAL = 2500;
+const WARRIOR_ATTACK_INTERVAL = 1000;
+const WARRIOR_MOVE_SPEED = 110;
+const WOLF_MOVE_SPEED = 72;
+const COMBAT_RANGE = 30;
+const COMBAT_RANGE_TOLERANCE = 0.000001;
+const WARRIOR_XP_START = 10;
+const WARRIOR_XP_GROWTH = 1.2;
+const WARRIOR_KILL_FATIGUE = 5000;
+const WARRIOR_HEALTH_PER_LEVEL = 10;
+const WARRIOR_FATIGUE_REDUCTION_PER_LEVEL = 100;
+const WARRIOR_STOMP_LEVEL = 5;
+const WARRIOR_STOMP_DAMAGE = 8;
+const WARRIOR_STOMP_RADIUS = 60;
+const WARRIOR_STOMP_COOLDOWN = 5000;
+const WARRIOR_HEALTH_REGEN_INTERVAL = 5000;
+const ATTACK_EFFECT_DURATION = 240;
+const WOLF_TARGET_PRIORITY = Object.freeze(["warrior", "farm", "housing"]);
 
-export function createGameState() {
+export function createGameState(random = Math.random) {
   return {
     resources: 1000,
     selectedItem: null,
     selectedCost: 0,
     placement: null,
     architect: { x: 120, y: 380 },
-    objects: [],
-    warriors: 0,
+    objects: [{
+      id: 0,
+      type: "warrior",
+      x: 168,
+      y: 380,
+      width: 22,
+      height: 32,
+      health: WARRIOR_MAX_HEALTH,
+      attackElapsed: 0,
+      level: 1,
+      xp: 0,
+      xpToNextLevel: WARRIOR_XP_START,
+      fatigueRemaining: 0,
+      healthRegenElapsed: 0,
+      restBreadConsumed: false,
+      stompCooldownRemaining: 0,
+      stompEffectRemaining: 0,
+      attackEffectRemaining: 0,
+    }],
+    warriors: 1,
     farmers: 0,
     crops: 0,
     grain: 0,
     bread: 0,
+    breadHealingMode: "auto",
+    wolves: [],
+    wolfSpawnRemaining: WOLF_SPAWN_MIN
+      + Math.floor(readRandom(random) * (WOLF_SPAWN_MAX_DELAY - WOLF_SPAWN_MIN + 1)),
     order: null,
     training: null,
     farmerTraining: null,
@@ -79,6 +136,43 @@ export function isFarmWatered(state, farm) {
 
 export function isWatermillBesideRiver(watermill) {
   return isNearRiver(watermill, WATERMILL_RIVER_RANGE);
+}
+
+export function getWarriorMaximumHealth(warriorOrLevel = 1) {
+  const level = typeof warriorOrLevel === "number"
+    ? warriorOrLevel
+    : warriorOrLevel.level ?? 1;
+  return WARRIOR_MAX_HEALTH + (Math.max(1, level) - 1) * WARRIOR_HEALTH_PER_LEVEL;
+}
+
+export function getWarriorKillFatigue(level = 1) {
+  return Math.max(
+    0,
+    WARRIOR_KILL_FATIGUE - (Math.max(1, level) - 1) * WARRIOR_FATIGUE_REDUCTION_PER_LEVEL,
+  );
+}
+
+export function cycleBreadHealingMode(state) {
+  const currentIndex = BREAD_HEALING_MODES.indexOf(state.breadHealingMode ?? "auto");
+  if (currentIndex === -1) {
+    throw new RangeError(`Unknown Bread healing mode: ${state.breadHealingMode}`);
+  }
+  return {
+    ...state,
+    breadHealingMode: BREAD_HEALING_MODES[(currentIndex + 1) % BREAD_HEALING_MODES.length],
+  };
+}
+
+function getCompletedBridges(state) {
+  return state.objects.filter(({ type }) => type === "bridge");
+}
+
+export function getMarketStock(state) {
+  return {
+    crops: state.crops,
+    grain: state.grain,
+    bread: state.bread,
+  };
 }
 
 export function sellAtMarket(state, marketId, goods) {
@@ -116,6 +210,47 @@ export function buyBreadAtMarket(state, marketId) {
   };
 }
 
+export function buyWarriorAtMarket(state, marketId) {
+  const market = state.objects.find(({ id, type }) => id === marketId && type === "market");
+  if (!market) {
+    throw new RangeError("Buying a Warrior requires a completed Market.");
+  }
+  if (state.resources < MARKET_WARRIOR_PRICE) {
+    throw new Error(`Not enough supplies to buy a Warrior (requires ${MARKET_WARRIOR_PRICE}).`);
+  }
+  const spawnPositions = [
+    { x: market.x + market.width / 2 + 18, y: market.y },
+    { x: market.x - market.width / 2 - 18, y: market.y },
+    { x: market.x, y: market.y + market.height / 2 + 18 },
+    { x: market.x, y: market.y - market.height / 2 - 18 },
+  ];
+  const spawnPosition = spawnPositions.find((position) => (
+    !isNearRiver(position, 30)
+    && canTraverseSegment(market, position, getCompletedBridges(state))
+  ));
+  if (!spawnPosition) {
+    throw new Error("No safe, land-based Warrior spawn position is available beside this Market.");
+  }
+
+  const warrior = {
+    id: state.nextObjectId,
+    type: "warrior",
+    x: spawnPosition.x,
+    y: spawnPosition.y,
+    width: 22,
+    height: 32,
+    health: WARRIOR_MAX_HEALTH,
+    attackElapsed: 0,
+  };
+  return {
+    ...state,
+    resources: state.resources - MARKET_WARRIOR_PRICE,
+    warriors: state.warriors + 1,
+    objects: [...state.objects, warrior],
+    nextObjectId: state.nextObjectId + 1,
+  };
+}
+
 export function clearInventorySelection(state) {
   return { ...state, selectedItem: null, selectedCost: 0, placement: null };
 }
@@ -146,6 +281,12 @@ export function confirmPlacement(state) {
     throw new Error("Select an inventory item and placement before confirming.");
   }
   const item = getInventoryItem(state.selectedItem);
+  if (item.id !== "bridge" && isNearRiver(state.placement, 30)) {
+    throw new Error("Only a Bridge can be placed in the river.");
+  }
+  if (item.id === "bridge" && !isNearRiver(state.placement, 30)) {
+    throw new Error("A Bridge must span the river.");
+  }
   if (state.resources < item.cost) {
     throw new Error(`Not enough supplies to construct ${item.name}.`);
   }
@@ -158,6 +299,9 @@ export function confirmPlacement(state) {
     x: state.placement.x + side * (item.width / 2 + 22),
     y: state.placement.y,
   };
+  if (!canTraverseSegment(state.architect, destination, getCompletedBridges(state))) {
+    throw new Error("Construction route blocked: river crossing requires a completed Bridge.");
+  }
   const distance = Math.hypot(
     destination.x - state.architect.x,
     destination.y - state.architect.y,
@@ -227,6 +371,7 @@ export function advanceConstruction(state, deltaMs) {
     y: order.target.y,
     width: item.width,
     height: item.height,
+    ...(item.id === "farm" || item.id === "housing" ? { health: 100 } : {}),
   };
   order.status = "completed";
   return {
@@ -288,13 +433,24 @@ export function advanceWarriorTraining(state, deltaMs) {
   }
 
   const barracks = state.objects.find(({ id }) => id === state.training.barracksId);
+  const rallyPoint = state.rallyPoints[state.training.barracksId];
+  const defaultSpawn = {
+    x: barracks.x + barracks.width / 2 + 20,
+    y: barracks.y + barracks.height / 2,
+  };
+  const spawnPosition = rallyPoint
+    && canTraverseSegment(barracks, rallyPoint, getCompletedBridges(state))
+    ? rallyPoint
+    : defaultSpawn;
   const warrior = {
     id: state.nextObjectId,
     type: "warrior",
-    x: state.rallyPoints[state.training.barracksId]?.x ?? barracks.x + barracks.width / 2 + 20,
-    y: state.rallyPoints[state.training.barracksId]?.y ?? barracks.y + barracks.height / 2,
+    x: spawnPosition.x,
+    y: spawnPosition.y,
     width: 22,
     height: 32,
+    health: WARRIOR_MAX_HEALTH,
+    attackElapsed: 0,
   };
   return {
     ...state,
@@ -401,6 +557,390 @@ export function advanceEconomy(state, deltaMs) {
   return { ...state, crops, grain, bread, farmProgress, millProgress, bakeryProgress };
 }
 
+export function getWolfTarget(state, wolf) {
+  return getWolfTargetWithBridges(
+    state.objects,
+    wolf,
+    getCompletedBridges(state),
+  );
+}
+
+export function getWarriorTarget(state, warrior) {
+  return getWarriorTargetWithBridges(
+    state.wolves,
+    warrior,
+    getCompletedBridges(state),
+  );
+}
+
+function getWolfTargetWithBridges(objects, wolf, bridges) {
+  for (let priority = 0; priority <= WOLF_TARGET_PRIORITY.length; priority += 1) {
+    let closest = null;
+    let closestDistance = Infinity;
+    for (const object of objects) {
+      const isTargetType = priority === WOLF_TARGET_PRIORITY.length
+        ? !WOLF_TARGET_PRIORITY.includes(object.type)
+        : object.type === WOLF_TARGET_PRIORITY[priority];
+      if (
+        !isTargetType
+        || (object.health ?? (object.type === "warrior" ? WARRIOR_MAX_HEALTH : 100)) <= 0
+        || !getTraversalWaypoint(wolf.position, object, bridges)
+      ) {
+        continue;
+      }
+
+      const distance = distanceBetween(wolf.position, object);
+      if (distance < closestDistance) {
+        closest = object;
+        closestDistance = distance;
+      }
+    }
+    if (closest) {
+      return closest;
+    }
+  }
+  return null;
+}
+
+function getWarriorTargetWithBridges(wolves, warrior, bridges) {
+  let closest = null;
+  let closestDistance = Infinity;
+  for (const wolf of wolves) {
+    if (wolf.health <= 0 || !getTraversalWaypoint(warrior, wolf.position, bridges)) {
+      continue;
+    }
+
+    const distance = distanceBetween(warrior, wolf.position);
+    if (distance < closestDistance) {
+      closest = wolf;
+      closestDistance = distance;
+    }
+  }
+  return closest;
+}
+
+export function advanceCombat(state, deltaMs, random = Math.random) {
+  if (!Number.isFinite(deltaMs) || deltaMs < 0) {
+    throw new RangeError("Elapsed time must be a non-negative finite number.");
+  }
+  if (typeof random !== "function") {
+    throw new TypeError("Combat random source must be a function.");
+  }
+
+  let wolves = state.wolves.map((wolf) => ({
+    ...wolf,
+    position: { ...wolf.position },
+  }));
+  let objects = state.objects.map((object) => {
+    if (object.type !== "warrior") {
+      return { ...object, health: object.health ?? 100 };
+    }
+
+    const level = object.level ?? 1;
+    const maximumHealth = getWarriorMaximumHealth(level);
+    return {
+      ...object,
+      health: Math.min(object.health ?? maximumHealth, maximumHealth),
+      attackElapsed: object.attackElapsed ?? 0,
+      level,
+      xp: object.xp ?? 0,
+      xpToNextLevel: object.xpToNextLevel ?? WARRIOR_XP_START,
+      fatigueRemaining: object.fatigueRemaining ?? 0,
+      healthRegenElapsed: object.healthRegenElapsed ?? 0,
+      restBreadConsumed: object.restBreadConsumed ?? false,
+      stompCooldownRemaining: object.stompCooldownRemaining ?? 0,
+      stompEffectRemaining: object.stompEffectRemaining ?? 0,
+      attackEffectRemaining: object.attackEffectRemaining ?? 0,
+    };
+  });
+  wolves = wolves.map((wolf) => ({
+    ...wolf,
+    attackEffectRemaining: wolf.attackEffectRemaining ?? 0,
+  }));
+  let remaining = deltaMs;
+  let bread = state.bread;
+  let spawnRemaining = state.wolfSpawnRemaining;
+  let spawnedCount = 0;
+  const bridges = getCompletedBridges(state);
+  let warriorsLost = 0;
+  while (remaining > 0) {
+    if (spawnRemaining <= 0) {
+      const pack = createWolfPack(state.nextObjectId + spawnedCount, random);
+      wolves.push(...pack);
+      spawnedCount += pack.length;
+      spawnRemaining = nextWolfSpawnDelay(random);
+    }
+
+    let step = Math.min(remaining, spawnRemaining, 50);
+    const warriorTargets = new Map();
+    for (const warrior of objects) {
+      if (warrior.type === "warrior") {
+        const target = getWarriorTargetWithBridges(wolves, warrior, bridges);
+        warriorTargets.set(warrior, target);
+        if (warrior.fatigueRemaining > 0) {
+          step = Math.min(step, warrior.fatigueRemaining);
+        }
+        if (
+          target
+          && warrior.fatigueRemaining <= 0
+          && isWithinCombatRange(warrior, target.position)
+          && warrior.attackElapsed < WARRIOR_ATTACK_INTERVAL
+        ) {
+          step = Math.min(step, WARRIOR_ATTACK_INTERVAL - warrior.attackElapsed);
+        }
+        const maximumHealth = getWarriorMaximumHealth(warrior.level);
+        if (warrior.health < maximumHealth) {
+          step = Math.min(
+            step,
+            Math.max(1, WARRIOR_HEALTH_REGEN_INTERVAL - warrior.healthRegenElapsed),
+          );
+        }
+      }
+    }
+    const wolfTargets = new Map();
+    for (const wolf of wolves) {
+      const target = getWolfTargetWithBridges(objects, wolf, bridges);
+      wolfTargets.set(wolf, target);
+      if (
+        target
+        && isWithinCombatRange(wolf.position, target)
+        && wolf.attackElapsed < WOLF_ATTACK_INTERVAL
+      ) {
+        step = Math.min(step, WOLF_ATTACK_INTERVAL - wolf.attackElapsed);
+      }
+    }
+
+    for (const warrior of objects) {
+      if (warrior.type === "warrior") {
+        const wasResting = warrior.fatigueRemaining > 0;
+        const maximumHealth = getWarriorMaximumHealth(warrior.level);
+        if (warrior.health < maximumHealth) {
+          warrior.healthRegenElapsed += step;
+          while (
+            warrior.healthRegenElapsed >= WARRIOR_HEALTH_REGEN_INTERVAL
+            && warrior.health < maximumHealth
+          ) {
+            warrior.health += 1;
+            warrior.healthRegenElapsed -= WARRIOR_HEALTH_REGEN_INTERVAL;
+          }
+        } else {
+          warrior.healthRegenElapsed = 0;
+        }
+        if (
+          wasResting
+          && !warrior.restBreadConsumed
+          && bread > 0
+          && warrior.health < maximumHealth
+          && (state.breadHealingMode === "on"
+            || (state.breadHealingMode === "auto" && bread > BREAD_HEALING_RESERVE))
+        ) {
+          bread -= 1;
+          warrior.health = maximumHealth;
+          warrior.healthRegenElapsed = 0;
+          warrior.restBreadConsumed = true;
+        }
+        warrior.fatigueRemaining = Math.max(0, warrior.fatigueRemaining - step);
+        if (wasResting && warrior.fatigueRemaining === 0) {
+          warrior.restBreadConsumed = false;
+        }
+        warrior.attackEffectRemaining = Math.max(0, warrior.attackEffectRemaining - step);
+        warrior.stompEffectRemaining = Math.max(0, warrior.stompEffectRemaining - step);
+        warrior.stompCooldownRemaining = Math.max(0, warrior.stompCooldownRemaining - step);
+      }
+    }
+    for (const wolf of wolves) {
+      wolf.attackEffectRemaining = Math.max(0, wolf.attackEffectRemaining - step);
+    }
+    remaining -= step;
+    spawnRemaining -= step;
+
+    for (const warrior of objects) {
+      if (warrior.type !== "warrior") {
+        continue;
+      }
+
+      let stompedThisStep = false;
+      if (
+        warrior.level >= WARRIOR_STOMP_LEVEL
+        && warrior.stompCooldownRemaining <= 0
+      ) {
+        const stompTargets = wolves.filter((wolf) => (
+          distanceBetween(warrior, wolf.position) <= WARRIOR_STOMP_RADIUS
+        ));
+        if (stompTargets.length > 0) {
+          let killedWolf = false;
+          for (const target of stompTargets) {
+            target.health -= WARRIOR_STOMP_DAMAGE;
+            warrior.xp += 1;
+            if (target.health <= 0) {
+              killedWolf = true;
+            }
+          }
+          applyWarriorExperience(warrior);
+          wolves = wolves.filter(({ health }) => health > 0);
+          warrior.stompCooldownRemaining = WARRIOR_STOMP_COOLDOWN;
+          warrior.stompEffectRemaining = ATTACK_EFFECT_DURATION;
+          warrior.stompPosition = { x: warrior.x, y: warrior.y };
+          stompedThisStep = true;
+          if (killedWolf) {
+            warrior.fatigueRemaining = getWarriorKillFatigue(warrior.level);
+            warrior.restBreadConsumed = false;
+          }
+        }
+      }
+
+      if (!stompedThisStep && warrior.fatigueRemaining <= 0) {
+        let target = warriorTargets.get(warrior);
+        if (target && !wolves.includes(target)) {
+          target = getWarriorTargetWithBridges(wolves, warrior, bridges);
+        }
+        if (target) {
+          moveToward(warrior, target.position, step, WARRIOR_MOVE_SPEED, COMBAT_RANGE, bridges);
+          if (isWithinCombatRange(warrior, target.position)) {
+            warrior.attackElapsed += step;
+            if (warrior.attackElapsed >= WARRIOR_ATTACK_INTERVAL) {
+              const critical = readRandom(random) < 0.05;
+              const baseDamage = critical ? 7 : 3 + Math.floor(readRandom(random) * 3);
+              const damage = baseDamage + warrior.level - 1;
+              target.health -= damage;
+              warrior.attackElapsed -= WARRIOR_ATTACK_INTERVAL;
+              warrior.xp += 1;
+              applyWarriorExperience(warrior);
+              warrior.attackEffectRemaining = ATTACK_EFFECT_DURATION;
+              warrior.attackTargetPosition = { ...target.position };
+              if (target.health <= 0) {
+                wolves = wolves.filter(({ id }) => id !== target.id);
+                warrior.fatigueRemaining = getWarriorKillFatigue(warrior.level);
+                warrior.restBreadConsumed = false;
+              }
+            }
+          }
+        } else {
+          warrior.attackElapsed = 0;
+        }
+      }
+    }
+
+    for (const wolf of wolves) {
+      let target = wolfTargets.get(wolf);
+      if (target && !objects.includes(target)) {
+        target = getWolfTargetWithBridges(objects, wolf, bridges);
+      }
+      if (target) {
+        const destination = target.type === "warrior" ? target : { x: target.x, y: target.y };
+        moveToward(wolf.position, destination, step, WOLF_MOVE_SPEED, COMBAT_RANGE, bridges);
+        if (isWithinCombatRange(wolf.position, destination)) {
+          wolf.attackElapsed += step;
+          if (wolf.attackElapsed >= WOLF_ATTACK_INTERVAL) {
+            target.health -= 1;
+            wolf.attackElapsed -= WOLF_ATTACK_INTERVAL;
+            wolf.attackEffectRemaining = ATTACK_EFFECT_DURATION;
+            wolf.attackTargetPosition = { ...destination };
+            if (target.health <= 0) {
+              if (target.type === "warrior") {
+                warriorsLost += 1;
+              }
+              objects = objects.filter(({ id }) => id !== target.id);
+            }
+          }
+        }
+      } else {
+        wolf.attackElapsed = 0;
+      }
+    }
+
+    if (spawnRemaining <= 0) {
+      const pack = createWolfPack(state.nextObjectId + spawnedCount, random);
+      wolves.push(...pack);
+      spawnedCount += pack.length;
+      spawnRemaining = nextWolfSpawnDelay(random);
+    }
+  }
+
+  return {
+    ...state,
+    bread,
+    objects,
+    wolves,
+    warriors: Math.max(0, state.warriors - warriorsLost),
+    wolfSpawnRemaining: spawnRemaining,
+    nextObjectId: state.nextObjectId + spawnedCount,
+  };
+}
+
+function createWolfPack(firstId, random) {
+  const spawnPosition = WOLF_SPAWN_POINTS[Math.floor(readRandom(random) * WOLF_SPAWN_POINTS.length)];
+  const offsets = [
+    { x: -28, y: -22 },
+    { x: 28, y: -22 },
+    { x: 0, y: 28 },
+  ];
+  return offsets.map((offset, index) => ({
+    id: firstId + index,
+    type: "wolf",
+    position: { x: spawnPosition.x + offset.x, y: spawnPosition.y + offset.y },
+    health: WOLF_MAX_HEALTH,
+    attackElapsed: 0,
+    attackEffectRemaining: 0,
+  }));
+}
+
+function nextWolfSpawnDelay(random) {
+  return WOLF_SPAWN_MIN
+    + Math.floor(readRandom(random) * (WOLF_SPAWN_MAX_DELAY - WOLF_SPAWN_MIN + 1));
+}
+
+function distanceBetween(start, end) {
+  return Math.hypot(start.x - end.x, start.y - end.y);
+}
+
+function isWithinCombatRange(start, end) {
+  return distanceBetween(start, end) <= COMBAT_RANGE + COMBAT_RANGE_TOLERANCE;
+}
+
+function applyWarriorExperience(warrior) {
+  const maximumHealthBefore = getWarriorMaximumHealth(warrior.level);
+  while (warrior.xp >= warrior.xpToNextLevel) {
+    warrior.xp -= warrior.xpToNextLevel;
+    warrior.level += 1;
+    warrior.xpToNextLevel = Math.ceil(warrior.xpToNextLevel * WARRIOR_XP_GROWTH);
+  }
+  warrior.health = Math.min(
+    getWarriorMaximumHealth(warrior.level),
+    warrior.health + getWarriorMaximumHealth(warrior.level) - maximumHealthBefore,
+  );
+}
+
+function moveToward(position, target, deltaMs, speed, stopDistance, bridges) {
+  const distance = distanceBetween(position, target);
+  if (distance <= stopDistance + COMBAT_RANGE_TOLERANCE) {
+    return;
+  }
+  const waypoint = getTraversalWaypoint(position, target, bridges);
+  if (!waypoint) {
+    return;
+  }
+  const routeDistance = distanceBetween(position, waypoint);
+  const waypointStopDistance = waypoint === target ? stopDistance : 0;
+  const movement = Math.min(
+    Math.max(0, routeDistance - waypointStopDistance),
+    speed * deltaMs / 1000,
+  );
+  if (routeDistance === 0 || movement === 0) {
+    return;
+  }
+  position.x += ((waypoint.x - position.x) / routeDistance) * movement;
+  position.y += ((waypoint.y - position.y) / routeDistance) * movement;
+}
+
+function readRandom(random) {
+  const value = random();
+  if (!Number.isFinite(value) || value < 0 || value >= 1) {
+    throw new RangeError("Combat random source must return a number from 0 inclusive to 1 exclusive.");
+  }
+  return value;
+}
+
 export function setBarracksRallyPoint(state, barracksId, position) {
   const barracks = state.objects.find(({ id, type }) => id === barracksId && type === "barracks");
   if (!barracks) {
@@ -408,6 +948,9 @@ export function setBarracksRallyPoint(state, barracksId, position) {
   }
   if (!Number.isFinite(position?.x) || !Number.isFinite(position?.y)) {
     throw new TypeError("Rally point coordinates must be finite numbers.");
+  }
+  if (!canTraverseSegment(barracks, position, getCompletedBridges(state))) {
+    throw new Error("Rally route blocked: river crossing requires a completed Bridge.");
   }
   return {
     ...state,

@@ -19,7 +19,7 @@ test("a completed road cannot train a Warrior", () => {
 
 test("only one Warrior can be trained at a time", () => {
   const controller = completeInventoryItem("barracks");
-  const [barracks] = controller.state.objects;
+  const barracks = controller.state.objects.find(({ type }) => type === "barracks");
 
   controller.state.bread = 6;
   controller.trainWarrior(barracks.id);
@@ -28,7 +28,7 @@ test("only one Warrior can be trained at a time", () => {
 
 test("a Barracks cannot be deconstructed during Warrior training", () => {
   const controller = completeInventoryItem("barracks");
-  const [barracks] = controller.state.objects;
+  const barracks = controller.state.objects.find(({ type }) => type === "barracks");
 
   controller.state.bread = 3;
   controller.trainWarrior(barracks.id);

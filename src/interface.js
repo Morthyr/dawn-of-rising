@@ -3,11 +3,16 @@ import {
   isFarmWatered,
   isWatermillBesideRiver,
   MARKET_BREAD_PRICE,
+  MARKET_WARRIOR_PRICE,
   MARKET_SELL_PRICES,
+  BREAD_HEALING_RESERVE,
+  getMarketStock,
   FARMER_BREAD_COST,
   WARRIOR_BREAD_COST,
 } from "./game-state.mjs";
-import { loadGame, saveGame } from "./save-game.mjs";
+import { createSaveExport, loadGame, saveGame } from "./save-game.mjs";
+import { getWarriorCombatStatus } from "./combat-visuals.mjs";
+import { showTimedMessage } from "./ui-feedback.mjs";
 
 function requireElement(selector) {
   const element = document.querySelector(selector);
@@ -29,6 +34,7 @@ export function mountInterface(controller) {
   const trainLabel = requireElement("#train-label");
   const rallyButton = requireElement("#rally-button");
   const rallyLabel = requireElement("#rally-label");
+  const breadHealingButton = requireElement("#bread-healing-button");
   const helpText = requireElement("#help-text");
   const warriorCount = requireElement("#warrior-count");
   const farmerCount = requireElement("#farmer-count");
@@ -37,6 +43,7 @@ export function mountInterface(controller) {
   const breadCount = requireElement("#bread-count");
   const saveButton = requireElement("#save-button");
   const loadButton = requireElement("#load-button");
+  const downloadSaveButton = requireElement("#download-save-button");
   const saveStatus = requireElement("#save-status");
   const marketControls = requireElement("#market-controls");
   const marketStatus = requireElement("#market-status");
@@ -44,24 +51,45 @@ export function mountInterface(controller) {
   const sellGrainButton = requireElement("#sell-grain-button");
   const sellBreadButton = requireElement("#sell-bread-button");
   const buyBreadButton = requireElement("#buy-bread-button");
+  const buyWarriorButton = requireElement("#buy-warrior-button");
   const inventoryButtons = [...document.querySelectorAll("[data-item]")];
 
   const render = () => {
     const { state, deconstructionMode, constructionActive } = controller;
+    const selectedWarrior = state.objects.find(({ id, type }) => (
+      id === controller.selectedUnitId && type === "warrior"
+    ));
     resourceCount.textContent = state.resources.toLocaleString();
     warriorCount.textContent = state.warriors.toLocaleString();
     farmerCount.textContent = state.farmers.toLocaleString();
     cropCount.textContent = state.crops.toLocaleString();
     grainCount.textContent = state.grain.toLocaleString();
     breadCount.textContent = state.bread.toLocaleString();
+    const breadHealingMode = state.breadHealingMode ?? "auto";
+    const breadHealingLabels = {
+      auto: `Auto (>${BREAD_HEALING_RESERVE})`,
+      on: "On",
+      off: "Off",
+    };
+    breadHealingButton.textContent = `Bread healing · ${breadHealingLabels[breadHealingMode]}`;
+    breadHealingButton.setAttribute(
+      "aria-label",
+      `Bread healing mode: ${breadHealingLabels[breadHealingMode]}`,
+    );
+    breadHealingButton.title = breadHealingMode === "auto"
+      ? `Automatically heal while resting when more than ${BREAD_HEALING_RESERVE} Bread is available. Click to change mode.`
+      : `Bread healing is ${breadHealingMode}. Click to change mode.`;
+    const marketStock = getMarketStock(state);
     sellCropsButton.disabled = state.crops < 1;
     sellGrainButton.disabled = state.grain < 1;
     sellBreadButton.disabled = state.bread < 1;
     buyBreadButton.disabled = state.resources < MARKET_BREAD_PRICE;
-    sellCropsButton.textContent = `Sell 1 Crop · +${MARKET_SELL_PRICES.crops}`;
-    sellGrainButton.textContent = `Sell 1 Grain · +${MARKET_SELL_PRICES.grain}`;
-    sellBreadButton.textContent = `Sell 1 Bread · +${MARKET_SELL_PRICES.bread}`;
+    buyWarriorButton.disabled = state.resources < MARKET_WARRIOR_PRICE;
+    sellCropsButton.textContent = `Sell 1 Crop (${marketStock.crops} available) · +${MARKET_SELL_PRICES.crops}`;
+    sellGrainButton.textContent = `Sell 1 Grain (${marketStock.grain} available) · +${MARKET_SELL_PRICES.grain}`;
+    sellBreadButton.textContent = `Sell 1 Bread (${marketStock.bread} available) · +${MARKET_SELL_PRICES.bread}`;
     buyBreadButton.textContent = `Buy 1 Bread · −${MARKET_BREAD_PRICE}`;
+    buyWarriorButton.textContent = `Buy Warrior · −${MARKET_WARRIOR_PRICE}`;
     for (const button of inventoryButtons) {
       const selected = button.dataset.item === state.selectedItem;
       button.classList.toggle("selected", selected);
@@ -138,6 +166,10 @@ export function mountInterface(controller) {
     } else if (controller.rallyPointMode) {
       orderStatus.textContent = "Choose a location for this Barracks.";
       helpText.textContent = "Click the map to set the rally point, or press Escape.";
+    } else if (selectedWarrior) {
+      const combatStatus = getWarriorCombatStatus(selectedWarrior, controller.selectedWarriorTarget);
+      orderStatus.textContent = combatStatus.status;
+      helpText.textContent = combatStatus.help;
     } else if (training) {
       orderStatus.textContent = `Training Warrior · ${Math.round(training.progress * 100)}%`;
       helpText.textContent = "Your Barracks is training a Warrior.";
@@ -228,18 +260,15 @@ export function mountInterface(controller) {
     }
   };
   const handleSetRallyPoint = () => controller.beginRallyPointPlacement();
-  const trade = (action) => {
+  const handleCycleBreadHealing = () => controller.cycleBreadHealingMode();
+  function trade(action) {
     try {
       action();
-      marketStatus.textContent = "Trade completed.";
+      showTimedMessage(marketStatus, "Trade completed.");
     } catch (error) {
-      marketStatus.textContent = `Trade failed: ${error.message}`;
+      showTimedMessage(marketStatus, `Trade failed: ${error.message}`);
     }
-  };
-  const handleSellCrops = () => trade(() => controller.sellAtMarket("crops"));
-  const handleSellGrain = () => trade(() => controller.sellAtMarket("grain"));
-  const handleSellBread = () => trade(() => controller.sellAtMarket("bread"));
-  const handleBuyBread = () => trade(() => controller.buyBreadAtMarket());
+  }
   const handleSaveGame = () => {
     try {
       saveGame(window.localStorage, controller.state);
@@ -261,16 +290,52 @@ export function mountInterface(controller) {
       saveStatus.textContent = `Load failed: ${error.message}`;
     }
   };
+  const handleDownloadSave = () => {
+    let objectUrl;
+    const anchor = document.createElement("a");
+    try {
+      const generatedAt = new Date();
+      const exportData = createSaveExport(
+        controller.state,
+        controller.combatTrace,
+        generatedAt.toISOString(),
+      );
+      const blob = new Blob([JSON.stringify(exportData, null, 2)], {
+        type: "application/json",
+      });
+      objectUrl = window.URL.createObjectURL(blob);
+      anchor.href = objectUrl;
+      anchor.download = `dawn-of-rising-diagnostic-${generatedAt.toISOString().replace(/[:.]/g, "-")}.json`;
+      document.body.append(anchor);
+      anchor.click();
+      saveStatus.textContent = "Save and combat trace downloaded.";
+    } catch (error) {
+      saveStatus.textContent = `Download failed: ${error.message}`;
+    } finally {
+      anchor.remove();
+      if (objectUrl) {
+        window.setTimeout(() => window.URL.revokeObjectURL(objectUrl), 0);
+      }
+    }
+  };
+  const handleSellCrops = () => trade(() => controller.sellAtMarket("crops"));
+  const handleSellGrain = () => trade(() => controller.sellAtMarket("grain"));
+  const handleSellBread = () => trade(() => controller.sellAtMarket("bread"));
+  const handleBuyBread = () => trade(() => controller.buyBreadAtMarket());
+  const handleBuyWarrior = () => trade(() => controller.buyWarriorAtMarket());
   confirmButton.addEventListener("click", handleConfirm);
   deconstructButton.addEventListener("click", handleToggleDeconstruction);
   trainButton.addEventListener("click", handleTrainWarrior);
   rallyButton.addEventListener("click", handleSetRallyPoint);
+  breadHealingButton.addEventListener("click", handleCycleBreadHealing);
   saveButton.addEventListener("click", handleSaveGame);
   loadButton.addEventListener("click", handleLoadGame);
+  downloadSaveButton.addEventListener("click", handleDownloadSave);
   sellCropsButton.addEventListener("click", handleSellCrops);
   sellGrainButton.addEventListener("click", handleSellGrain);
   sellBreadButton.addEventListener("click", handleSellBread);
   buyBreadButton.addEventListener("click", handleBuyBread);
+  buyWarriorButton.addEventListener("click", handleBuyWarrior);
   document.addEventListener("keydown", handleKeyDown);
   controller.addEventListener("state-changed", render);
   render();
@@ -285,12 +350,15 @@ export function mountInterface(controller) {
     deconstructButton.removeEventListener("click", handleToggleDeconstruction);
     trainButton.removeEventListener("click", handleTrainWarrior);
     rallyButton.removeEventListener("click", handleSetRallyPoint);
+    breadHealingButton.removeEventListener("click", handleCycleBreadHealing);
     saveButton.removeEventListener("click", handleSaveGame);
     loadButton.removeEventListener("click", handleLoadGame);
+    downloadSaveButton.removeEventListener("click", handleDownloadSave);
     sellCropsButton.removeEventListener("click", handleSellCrops);
     sellGrainButton.removeEventListener("click", handleSellGrain);
     sellBreadButton.removeEventListener("click", handleSellBread);
     buyBreadButton.removeEventListener("click", handleBuyBread);
+    buyWarriorButton.removeEventListener("click", handleBuyWarrior);
   };
 
   function handleKeyDown(event) {
