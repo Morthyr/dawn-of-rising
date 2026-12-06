@@ -13,6 +13,49 @@
 
 Add each task's concrete requirements and acceptance criteria here before changing game code. Keep completed entries as a concise history; revise or supersede them when the user changes scope.
 
+#### River crossing access and diagnostic Wolf pile-up
+
+- Requirement: The player can select a point on each bank of a river and have the architect automatically construct a Bridge across that crossing using the normal Bridge cost and build progress. Traversal must consistently recognize the completed Bridge so Warriors and Wolves can cross and engage reachable targets. Wolves must remain individually accessible when packs spawn repeatedly at the same location.
+- Acceptance check: Focused tests verify the two-bank selection creates a valid Bridge construction order with the proper cost, the completed bridge permits travel in both directions across a generated winding river, the diagnostic Warrior/Wolf positions become mutually reachable and resume combat via such a crossing, and repeated Wolf packs do not stack all members at exactly the same coordinates. Full suite and production build must pass.
+- Component research: Reuse the installed Phaser 4.2.1 input/graphics features and current bridge construction/routing code; the official input docs cover unified pointer handling (https://docs.phaser.io/phaser/concepts/input). Phaser 4.2.1 is maintained and MIT-licensed (https://github.com/phaserjs/phaser, https://github.com/phaserjs/phaser/blob/v4.2.1/LICENSE.md). No new dependency is appropriate.
+- Status: Complete (focused Bridge, route, Wolf-accessibility and combat, Ditch, and Farmer tests pass; all 130 tests and the production build pass)
+
+#### Clarifying Farmer staffing
+
+- Requirement: Explain the current farming rule accurately: at least one Farmer globally enables production at every Farm with a nearby Well; there is no per-Farm staffing cap.
+- Acceptance check: A focused test demonstrates current multi-Farm behavior and player-facing documentation states the same rule. Do not invent a staffing cap without a separate user request.
+- Status: Complete (focused staffing test and README/interface explanation pass; all 130 tests and the production build pass)
+
+#### Warrior recovery cooldown and limited Bread healing
+
+- Requirement: Bread-based healing has a per-Warrior cooldown equal to half that Warrior's fatigue duration. Warrior fatigue starts at 5 seconds and decreases by 0.1 seconds for each enemy killed by that Warrior, rather than decreasing with level; it never falls below zero. Level 3+ Warriors can be manually ordered to consume one Bread independent of automatic healing mode, provided they are injured and the cooldown has expired. A Bread heal restores the lesser of 20% of current health, 30 HP, and missing health. Automatic rest healing retains its Auto/On/Off rules and obeys the same cooldown.
+- Acceptance check: Focused tests verify kill-based fatigue reductions independent of level, healing cooldown timing, manual healing availability at level 3, the percentage and 30-HP caps, health/resource guards, automatic-mode behavior, and save/load persistence. Full tests and production build must pass.
+- Assumption: The existing 0.1-second-per-level reduction transfers to a 0.1-second reduction per kill, and each successful Bread heal starts a cooldown of half the current kill-fatigue duration. A heal's 20% amount is calculated from the Warrior's HP immediately before consuming the Bread.
+- Component research: Phaser 4.2.1 is maintained and MIT-licensed ([repository](https://github.com/phaserjs/phaser), [license](https://github.com/phaserjs/phaser/blob/v4.2.1/LICENSE.md)); its [Scene Clock](https://docs.phaser.io/api-documentation/class/time-clock) can schedule events, but scene-clock timers are unsuitable for Warrior cooldowns that must be deterministic and save with simulation state. Reuse the current game-state and controller; no extra dependency is appropriate.
+- Status: Complete (focused recovery/cooldown and save/load tests pass; the full 114-test suite and production build pass)
+
+#### Ditch water terrain
+
+- Requirement: Add a Ditch inventory plan. The player selects a starting point and ending point to define a straight ditch; construction costs 1 supply per world-yard, rounded up from the line's Euclidean length. A completed ditch is blueish purple, creates a river-wide water barrier with the same movement/crossing rules as the existing river, and can only be crossed where a completed Bridge spans it.
+- Acceptance check: Focused tests verify two-endpoint placement and confirmation, exact length-based cost, completed barrier behavior for walkers, Warriors, Wolves, construction routes and Bridge crossing, plus the distinct visual color. Full tests and production build must pass.
+- Assumption: One map world-coordinate unit is one yard; length is Euclidean, and the architect works at the ditch's midpoint while its progress is shown.
+- Component research: Phaser 4.2.1 is maintained and MIT-licensed ([repository](https://github.com/phaserjs/phaser), [license](https://github.com/phaserjs/phaser/blob/v4.2.1/LICENSE.md)); its official [Graphics documentation](https://docs.phaser.io/api-documentation/class/gameobjects-graphics) supports drawing primitive lines in the project's Canvas/WebGL environment. Reuse it with current map traversal and Bridge behavior; no extra library is warranted.
+- Status: Complete (focused placement, cost, route, Bridge-crossing, and save/load tests pass; the full 114-test suite and production build pass)
+
+#### Three save slots and generated maps
+
+- Requirement: The player can save and load up to three independent games without one slot overwriting another. Starting a new game generates a fresh map; loading a saved game restores that game's map.
+- Acceptance check: Focused tests verify three separate save slots can be written/read, invalid slot indexes fail explicitly, existing saves remain isolated, newly generated maps vary for distinct random seeds, and map geometry persists through save/load. Full tests and production build must pass.
+- Component research: Use the browser's built-in `localStorage` (`Window.localStorage` is widely available and persists across browser sessions: https://developer.mozilla.org/en-US/docs/Web/API/Window/localStorage); a storage package adds no needed capability. The new river geometry is persisted in each game state. No additional map-generation library is required for this compact seeded map.
+- Status: Complete (independent slots 1–3, map seed/geometry persistence, legacy slot-1 loading, invalid slot validation, and fresh-map reset are covered; all 123 tests and the production build pass)
+
+#### Wolf focus and Warrior movement commands
+
+- Requirement: The player can designate a Wolf so every Warrior targets it; the designation can be cancelled. The player can select an individual Warrior, issue a move command to any map point, and see that Warrior travel to the commanded point.
+- Acceptance check: Focused tests verify a designated reachable Wolf overrides normal Warrior target selection for all Warriors, cancelling the designation restores automatic targeting, a selected Warrior receives and follows a map destination without crossing unbridged water, and command state is cleared or restored consistently on Wolf death and save/load. Interface/scene integration, full tests, and production build must pass.
+- Component research: Reuse the installed Phaser 4.2.1 Input Plugin, whose official documentation confirms unified mouse/touch pointer events (https://docs.phaser.io/phaser/concepts/input); Phaser is actively maintained and MIT-licensed (https://github.com/phaserjs/phaser, https://github.com/phaserjs/phaser/blob/v4.2.1/LICENSE.md). Keep target and move orders in the deterministic game-state/controller so they can be cancelled and saved; no new dependency is appropriate.
+- Status: Complete (Warrior-wide Wolf focus/cancellation, selected-Warrior map movement and cancellation, movement priority, command/map persistence, and full test/build validation pass)
+
 #### Configurable automatic Warrior Bread healing
 
 - Requirement: Bread healing has three modes: Auto (the default, active only while the settlement has more than 5 Bread), On (heals while resting whenever at least 1 Bread is available), and Off (never consumes Bread to heal). The player can cycle between these modes from the interface.
@@ -41,12 +84,12 @@ Add each task's concrete requirements and acceptance criteria here before changi
 - Component research: Reuse the installed Phaser 4.2.1 scene pointer events and camera scroll; Phaser's official [Input guide](https://docs.phaser.io/phaser/concepts/input) covers pointer events and its [Camera API](https://docs.phaser.io/api-documentation/class/cameras-scene2d-camera) exposes camera scrolling. No extra dependency is required.
 - Status: Complete (drag pan uses zoom-scaled camera scrolling; tap/pinch paths preserved; focused camera tests and production build pass)
 
-#### Warrior Bread recovery, level scaling, and Stomp
+#### Warrior Bread recovery, health scaling, and Stomp (historical)
 
 - Requirement: While resting after a kill, a Warrior may consume one available Bread and restore health to its level-based maximum. A Warrior's maximum health is 50 at level 1 and increases by 10 per level; kill fatigue starts at 5 seconds and decreases by 0.1 seconds per level to a minimum of zero. At level 5, a Warrior unlocks Stomp, which deals 8 damage to every Wolf within 60 units, on a separate 5-second cooldown from sword attacks.
 - Acceptance check: Focused simulation and controller tests verify Bread is consumed only while resting and only when injured, health restores to the level maximum, level scaling and fatigue changes are applied, Stomp unlocks at level 5, affects all Wolves within radius but not outside, and its cooldown is independent of sword attacks. Save/load, full tests, and production build must pass.
 - Component research: Reuse the existing deterministic combat simulation, game state, and Phaser rendering. These game-specific health, recovery, and area-attack rules do not require a separate combat dependency.
-- Status: Complete (rest Bread healing, health gain on level-up, level-based fatigue, level-5 area Stomp, independent cooldown and save persistence pass; 93 tests and production build pass)
+- Status: Superseded for Bread recovery and fatigue by the current limited-healing, kill-based cooldown requirement; health scaling and Stomp remain active.
 
 #### Downloadable save with combat diagnostics and stuck-fight investigation
 

@@ -30,7 +30,7 @@ test("Auto Bread healing is the default and only consumes Bread above the five-l
 
   const aboveReserve = advanceCombat(createRestingWarriorState(6), 1000, () => 0.5);
   assert.equal(aboveReserve.bread, 5);
-  assert.equal(aboveReserve.objects[0].health, 50);
+  assert.equal(aboveReserve.objects[0].health, 48);
 
   const atReserve = advanceCombat(createRestingWarriorState(5), 1000, () => 0.5);
   assert.equal(atReserve.bread, 5);
@@ -40,7 +40,7 @@ test("Auto Bread healing is the default and only consumes Bread above the five-l
 test("On and Off modes override the automatic Bread reserve", () => {
   const forcedOn = advanceCombat(createRestingWarriorState(1, "on"), 1000, () => 0.5);
   assert.equal(forcedOn.bread, 0);
-  assert.equal(forcedOn.objects[0].health, 50);
+  assert.equal(forcedOn.objects[0].health, 48);
 
   const forcedOff = advanceCombat(createRestingWarriorState(8, "off"), 1000, () => 0.5);
   assert.equal(forcedOff.bread, 8);

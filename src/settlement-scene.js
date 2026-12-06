@@ -10,7 +10,6 @@ import { getWheelZoom, getZoomAtPoint, panCamera } from "./camera-zoom.mjs";
 import { getFatigueIndicator } from "./combat-visuals.mjs";
 import { getPinchZoom } from "./pinch-zoom.mjs";
 import { OBJECT_PALETTE } from "./object-visuals.mjs";
-import { RIVER_POINTS } from "./world-map.mjs";
 
 export class SettlementScene extends Phaser.Scene {
   constructor(controller) {
@@ -148,7 +147,9 @@ export class SettlementScene extends Phaser.Scene {
   }
 
   handleMapPointer(pointer) {
-    if (this.controller.deconstructionMode) {
+    if (this.controller.wolfTargetMode || this.controller.warriorMoveMode) {
+      this.controller.selectStructureAt(pointer.worldX, pointer.worldY);
+    } else if (this.controller.deconstructionMode) {
       this.controller.deconstructAt(pointer.worldX, pointer.worldY);
     } else if (this.controller.rallyPointMode) {
       this.controller.selectStructureAt(pointer.worldX, pointer.worldY);
@@ -202,9 +203,10 @@ export class SettlementScene extends Phaser.Scene {
 
   drawRiver() {
     const graphics = this.graphics;
-    for (let index = 0; index < RIVER_POINTS.length - 1; index += 1) {
-      const start = RIVER_POINTS[index];
-      const end = RIVER_POINTS[index + 1];
+    const riverPoints = this.controller.state.map.riverPoints;
+    for (let index = 0; index < riverPoints.length - 1; index += 1) {
+      const start = riverPoints[index];
+      const end = riverPoints[index + 1];
       graphics.lineStyle(78, 0x4d604c, 0.82);
       graphics.lineBetween(start.x, start.y, end.x, end.y);
       graphics.lineStyle(60, 0x456f70, 0.96);
@@ -212,7 +214,7 @@ export class SettlementScene extends Phaser.Scene {
       graphics.lineStyle(7, 0x9abdb0, 0.34);
       graphics.lineBetween(start.x - 7, start.y, end.x - 7, end.y);
     }
-    for (const point of RIVER_POINTS.slice(1, -1)) {
+    for (const point of riverPoints.slice(1, -1)) {
       graphics.fillStyle(0x4d604c, 0.82);
       graphics.fillCircle(point.x, point.y, 39);
       graphics.fillStyle(0x456f70, 0.96);
@@ -251,6 +253,31 @@ export class SettlementScene extends Phaser.Scene {
           target.position.y,
         );
       }
+      if (selectedWarrior.moveTarget) {
+        this.graphics.lineStyle(2, 0x9de0c2, 0.8);
+        this.graphics.lineBetween(
+          selectedWarrior.x,
+          selectedWarrior.y,
+          selectedWarrior.moveTarget.x,
+          selectedWarrior.moveTarget.y,
+        );
+        this.graphics.strokeCircle(
+          selectedWarrior.moveTarget.x,
+          selectedWarrior.moveTarget.y,
+          9,
+        );
+      }
+    }
+    const designatedWolf = state.wolves.find(
+      ({ id }) => id === this.controller.commandTargetWolfId,
+    );
+    if (designatedWolf) {
+      this.graphics.lineStyle(3, 0xff7272, 0.95);
+      this.graphics.strokeCircle(
+        designatedWolf.position.x,
+        designatedWolf.position.y,
+        22,
+      );
     }
     if (this.controller.selectedStructureId !== null) {
       const selectedStructure = state.objects.find(
@@ -294,7 +321,18 @@ export class SettlementScene extends Phaser.Scene {
       }
     }
     const placementPosition = state.placement ?? this.controller.placementPreview;
-    if (state.selectedItem && placementPosition && !deconstructionMode && !constructionActive) {
+    if (
+      state.selectedItem === "ditch"
+      && !deconstructionMode
+      && !constructionActive
+    ) {
+      if (state.ditchStart && placementPosition) {
+        this.drawDitch(state.ditchStart, placementPosition, true, Boolean(state.placement));
+      } else if (placementPosition) {
+        this.graphics.fillStyle(OBJECT_PALETTE.ditch.water, 0.75);
+        this.graphics.fillCircle(placementPosition.x, placementPosition.y, 6);
+      }
+    } else if (state.selectedItem && placementPosition && !deconstructionMode && !constructionActive) {
       const item = getInventoryItem(state.selectedItem);
       this.drawObject(
         { ...item, x: placementPosition.x, y: placementPosition.y },
@@ -317,6 +355,17 @@ export class SettlementScene extends Phaser.Scene {
     if (object.type === "wolf") {
       this.drawWolf(object.position);
       this.drawHealthBar(object, object.position.x, object.position.y - 18);
+      return;
+    }
+    if (object.type === "ditch") {
+      this.drawDitch(object.start, object.end, preview, locked);
+      return;
+    }
+    if (object.type === "bridge" && object.start && object.end) {
+      this.drawBridge(object.start, object.end, preview, locked);
+      if (Number.isFinite(object.health) && object.health < 100) {
+        this.drawHealthBar(object, object.x, object.y - 22);
+      }
       return;
     }
     const graphics = this.graphics;
@@ -408,6 +457,55 @@ export class SettlementScene extends Phaser.Scene {
     if (preview) {
       graphics.lineStyle(locked ? 3 : 2, locked ? 0xffd17e : 0xffe2a2, 0.95);
       graphics.strokeRoundedRect(object.x - width / 2 - 2, object.y - height / 2 - 2, width + 4, height + 4, 6);
+    }
+  }
+
+  drawDitch(start, end, preview = false, locked = false) {
+    const { base, water, accent } = OBJECT_PALETTE.ditch;
+    const graphics = this.graphics;
+    const alpha = preview ? (locked ? 0.88 : 0.58) : 1;
+    graphics.lineStyle(68, base, alpha);
+    graphics.lineBetween(start.x, start.y, end.x, end.y);
+    graphics.lineStyle(60, water, alpha);
+    graphics.lineBetween(start.x, start.y, end.x, end.y);
+    graphics.lineStyle(5, accent, alpha * 0.65);
+    graphics.lineBetween(start.x - 3, start.y, end.x - 3, end.y);
+    graphics.fillStyle(base, alpha);
+    graphics.fillCircle(start.x, start.y, 34);
+    graphics.fillCircle(end.x, end.y, 34);
+    graphics.fillStyle(water, alpha);
+    graphics.fillCircle(start.x, start.y, 30);
+    graphics.fillCircle(end.x, end.y, 30);
+    if (preview) {
+      graphics.lineStyle(2, locked ? 0xffd17e : accent, 0.95);
+      graphics.strokeCircle(start.x, start.y, 7);
+      graphics.strokeCircle(end.x, end.y, 7);
+    }
+  }
+
+  drawBridge(start, end, preview = false, locked = false) {
+    const graphics = this.graphics;
+    const { base, accent } = OBJECT_PALETTE.bridge;
+    const alpha = preview ? (locked ? 0.88 : 0.58) : 1;
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const length = Math.hypot(dx, dy);
+    const normal = { x: -dy / length, y: dx / length };
+    graphics.lineStyle(30, 0x263b32, preview ? 0.16 : 0.3);
+    graphics.lineBetween(start.x + 3, start.y + 4, end.x + 3, end.y + 4);
+    graphics.lineStyle(24, base, alpha);
+    graphics.lineBetween(start.x, start.y, end.x, end.y);
+    graphics.lineStyle(2, accent, alpha * 0.9);
+    for (let plank = 1; plank < 8; plank += 1) {
+      const progress = plank / 8;
+      const x = start.x + dx * progress;
+      const y = start.y + dy * progress;
+      graphics.lineBetween(
+        x - normal.x * 12,
+        y - normal.y * 12,
+        x + normal.x * 12,
+        y + normal.y * 12,
+      );
     }
   }
 
@@ -542,7 +640,7 @@ export class SettlementScene extends Phaser.Scene {
     }
 
     for (const mill of state.objects.filter(({ type }) => type === "watermill")) {
-      const besideRiver = isWatermillBesideRiver(mill);
+      const besideRiver = isWatermillBesideRiver(mill, state.map.riverPoints);
       const progress = (state.millProgress[mill.id] ?? 0) / 3000;
       const hasCrops = state.crops >= 2;
       this.graphics.fillStyle(0x283e32, 0.85);
@@ -591,7 +689,12 @@ export class SettlementScene extends Phaser.Scene {
 
   drawConstruction(order) {
     const { x, y } = order.target;
-    const width = getInventoryItem(order.itemId).width + 20;
+    const width = order.endpoints
+      ? Math.max(90, Math.hypot(
+        order.endpoints.end.x - order.endpoints.start.x,
+        order.endpoints.end.y - order.endpoints.start.y,
+      ))
+      : getInventoryItem(order.itemId).width + 20;
     const percent = order.progress;
     this.graphics.fillStyle(0x283e32, 0.25);
     this.graphics.fillRoundedRect(x - width / 2, y + 35, width, 7, 3);

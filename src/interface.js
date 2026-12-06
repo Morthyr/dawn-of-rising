@@ -1,5 +1,6 @@
 import {
   getInventoryItem,
+  getWarriorMaximumHealth,
   isFarmWatered,
   isWatermillBesideRiver,
   MARKET_BREAD_PRICE,
@@ -30,11 +31,16 @@ export function mountInterface(controller) {
   const progressBar = requireElement("#progress-bar");
   const confirmButton = requireElement("#confirm-button");
   const deconstructButton = requireElement("#deconstruct-button");
+  const bridgeCrossingButton = requireElement("#bridge-crossing-button");
   const trainButton = requireElement("#train-button");
   const trainLabel = requireElement("#train-label");
   const rallyButton = requireElement("#rally-button");
   const rallyLabel = requireElement("#rally-label");
+  const manualHealButton = requireElement("#manual-heal-button");
+  const warriorMoveButton = requireElement("#warrior-move-button");
   const breadHealingButton = requireElement("#bread-healing-button");
+  const wolfCommandButton = requireElement("#wolf-command-button");
+  const cancelWolfTargetButton = requireElement("#cancel-wolf-target-button");
   const helpText = requireElement("#help-text");
   const warriorCount = requireElement("#warrior-count");
   const farmerCount = requireElement("#farmer-count");
@@ -43,6 +49,8 @@ export function mountInterface(controller) {
   const breadCount = requireElement("#bread-count");
   const saveButton = requireElement("#save-button");
   const loadButton = requireElement("#load-button");
+  const saveSlot = requireElement("#save-slot");
+  const newGameButton = requireElement("#new-game-button");
   const downloadSaveButton = requireElement("#download-save-button");
   const saveStatus = requireElement("#save-status");
   const marketControls = requireElement("#market-controls");
@@ -79,6 +87,32 @@ export function mountInterface(controller) {
     breadHealingButton.title = breadHealingMode === "auto"
       ? `Automatically heal while resting when more than ${BREAD_HEALING_RESERVE} Bread is available. Click to change mode.`
       : `Bread healing is ${breadHealingMode}. Click to change mode.`;
+    manualHealButton.hidden = !selectedWarrior;
+    warriorMoveButton.hidden = !selectedWarrior;
+    warriorMoveButton.classList.toggle("active", controller.warriorMoveMode);
+    warriorMoveButton.textContent = controller.warriorMoveMode
+      ? "Click destination (Cancel)"
+      : selectedWarrior?.moveTarget
+        ? "Cancel move order"
+        : "Move Warrior";
+    wolfCommandButton.classList.toggle("active", controller.wolfTargetMode);
+    wolfCommandButton.textContent = controller.wolfTargetMode
+      ? "Click a Wolf on the map"
+      : "Target a Wolf";
+    cancelWolfTargetButton.hidden = controller.commandTargetWolfId === null;
+    const healCooldown = selectedWarrior?.breadHealCooldownRemaining ?? 0;
+    manualHealButton.disabled = !controller.canSelectedWarriorHealWithBread;
+    manualHealButton.textContent = !selectedWarrior
+      ? "Heal Warrior with Bread"
+      : selectedWarrior.level < 3
+        ? "Bread heal unlocks at level 3"
+        : healCooldown > 0
+          ? `Bread healing · ${Math.ceil(healCooldown / 1000)} sec cooldown`
+          : state.bread < 1
+            ? "Need 1 Bread to heal"
+            : selectedWarrior.health >= getWarriorMaximumHealth(selectedWarrior)
+              ? "Warrior at full health"
+              : "Heal Warrior · 1 Bread";
     const marketStock = getMarketStock(state);
     sellCropsButton.disabled = state.crops < 1;
     sellGrainButton.disabled = state.grain < 1;
@@ -105,6 +139,13 @@ export function mountInterface(controller) {
     confirmButton.classList.toggle("ready", canConfirm);
     deconstructButton.setAttribute("aria-pressed", String(deconstructionMode));
     deconstructButton.classList.toggle("active", deconstructionMode);
+    bridgeCrossingButton.disabled = constructionActive || deconstructionMode;
+    bridgeCrossingButton.classList.toggle("active", controller.bridgeCrossingMode);
+    bridgeCrossingButton.textContent = controller.bridgeCrossingMode
+      ? controller.bridgeCrossingStart
+        ? "Click the opposite river bank"
+        : "Click the first river bank"
+      : "Build Bridge · select both banks";
     orderIndicator.classList.toggle("working", constructionActive);
     const training = state.training;
     const trainingBarracksSelected = controller.selectedStructureId === training?.barracksId;
@@ -166,6 +207,35 @@ export function mountInterface(controller) {
     } else if (controller.rallyPointMode) {
       orderStatus.textContent = "Choose a location for this Barracks.";
       helpText.textContent = "Click the map to set the rally point, or press Escape.";
+    } else if (controller.bridgeCrossingMode) {
+      orderStatus.textContent = controller.bridgeCrossingError
+        ?? (controller.bridgeCrossingStart
+          ? "Select a point on the opposite bank."
+          : "Select the first river bank.");
+      helpText.textContent = "The architect will automatically build a Bridge between your two bank points. Escape cancels.";
+    } else if (controller.wolfTargetMode) {
+      orderStatus.textContent = "Choose a Wolf to focus.";
+      helpText.textContent = "All Warriors will target the selected Wolf. Press Escape to cancel.";
+    } else if (controller.warriorMoveMode) {
+      orderStatus.textContent = "Choose a movement destination.";
+      helpText.textContent = "The selected Warrior will move to the map point you choose.";
+    } else if (state.selectedItem === "ditch" && !state.ditchStart) {
+      orderStatus.textContent = "Ditch selected · set the starting point.";
+      helpText.textContent = "Click the map to set the Ditch start, then click again to set its end.";
+    } else if (state.selectedItem === "ditch" && !state.placement) {
+      const estimatedCost = controller.placementPreview
+        ? Math.ceil(Math.hypot(
+          controller.placementPreview.x - state.ditchStart.x,
+          controller.placementPreview.y - state.ditchStart.y,
+        ))
+        : null;
+      orderStatus.textContent = estimatedCost
+        ? `Ditch start set · preview cost ${estimatedCost} supplies.`
+        : "Ditch start set · choose the ending point.";
+      helpText.textContent = "Ditch costs 1 supply per yard; its total cost is based on line length.";
+    } else if (state.selectedItem === "ditch" && state.placement) {
+      orderStatus.textContent = `Ditch endpoints set · ${state.selectedCost} supplies.`;
+      helpText.textContent = "Confirm to send the architect to construct this water barrier.";
     } else if (selectedWarrior) {
       const combatStatus = getWarriorCombatStatus(selectedWarrior, controller.selectedWarriorTarget);
       orderStatus.textContent = combatStatus.status;
@@ -178,9 +248,12 @@ export function mountInterface(controller) {
       helpText.textContent = "Housing is training a Farmer.";
     } else if (selectedType === "farm") {
       orderStatus.textContent = isFarmWatered(state, selectedStructure) ? "Farm growing Crops." : "Farm needs a Farmer and nearby Well.";
-      helpText.textContent = "A Farm needs at least one Farmer and a Well within 180 units.";
+      helpText.textContent = "One or more Farmers staff all watered Farms; each Farm still needs a Well within 180 units.";
     } else if (selectedType === "watermill") {
-      orderStatus.textContent = !isWatermillBesideRiver(selectedStructure)
+      orderStatus.textContent = !isWatermillBesideRiver(
+        selectedStructure,
+        state.map.riverPoints,
+      )
         ? "Watermill needs to be near the river."
         : state.crops >= 2
           ? "Watermill grinding Grain."
@@ -194,6 +267,9 @@ export function mountInterface(controller) {
     } else if (selectedType === "market") {
       orderStatus.textContent = "Market ready for trading.";
       helpText.textContent = "Sell goods for supplies or buy Bread for 75 supplies.";
+    } else if (selectedType === "ditch") {
+      orderStatus.textContent = "Ditch selected.";
+      helpText.textContent = "Water blocks movement. Build a Bridge over the Ditch to cross it.";
     } else if (selectedType === "well") {
       orderStatus.textContent = "Well selected.";
       helpText.textContent = "Place Wells within 180 units of Farms to irrigate them.";
@@ -250,6 +326,13 @@ export function mountInterface(controller) {
     }
   };
   const handleToggleDeconstruction = () => controller.toggleDeconstruction();
+  const handleBridgeCrossing = () => {
+    if (controller.bridgeCrossingMode) {
+      controller.cancelBridgeCrossing();
+    } else {
+      controller.beginBridgeCrossing();
+    }
+  };
   const handleTrainWarrior = () => {
     if (!trainButton.disabled) {
       if (controller.selectedStructureType === "housing") {
@@ -261,6 +344,11 @@ export function mountInterface(controller) {
   };
   const handleSetRallyPoint = () => controller.beginRallyPointPlacement();
   const handleCycleBreadHealing = () => controller.cycleBreadHealingMode();
+  const handleHealWarrior = () => {
+    if (!manualHealButton.disabled) {
+      controller.healWarriorWithBread();
+    }
+  };
   function trade(action) {
     try {
       action();
@@ -271,23 +359,50 @@ export function mountInterface(controller) {
   }
   const handleSaveGame = () => {
     try {
-      saveGame(window.localStorage, controller.state);
-      saveStatus.textContent = "Settlement saved.";
+      const slot = Number(saveSlot.value);
+      saveGame(window.localStorage, controller.state, slot);
+      saveStatus.textContent = `Settlement saved to slot ${slot}.`;
     } catch (error) {
       saveStatus.textContent = `Save failed: ${error.message}`;
     }
   };
   const handleLoadGame = () => {
     try {
-      const state = loadGame(window.localStorage);
+      const slot = Number(saveSlot.value);
+      const state = loadGame(window.localStorage, slot);
       if (state === null) {
-        saveStatus.textContent = "No saved settlement found.";
+        saveStatus.textContent = `No saved settlement in slot ${slot}.`;
         return;
       }
       controller.loadGameState(state);
-      saveStatus.textContent = "Settlement loaded.";
+      saveStatus.textContent = `Settlement loaded from slot ${slot}.`;
     } catch (error) {
       saveStatus.textContent = `Load failed: ${error.message}`;
+    }
+  };
+  const handleNewGame = () => {
+    if (!window.confirm("Start a new game with a fresh map? Unsaved progress will be lost.")) {
+      return;
+    }
+    controller.newGame();
+    saveStatus.textContent = "New game started on a fresh map.";
+  };
+  const handleWolfCommand = () => {
+    if (controller.wolfTargetMode) {
+      controller.cancelWolfTarget();
+    } else {
+      controller.beginWolfTargeting();
+    }
+  };
+  const handleCancelWolfTarget = () => controller.cancelWolfTarget();
+  const handleWarriorMove = () => {
+    const selectedWarrior = controller.state.objects.find(({ id, type }) => (
+      id === controller.selectedUnitId && type === "warrior"
+    ));
+    if (controller.warriorMoveMode || selectedWarrior?.moveTarget) {
+      controller.cancelWarriorMove();
+    } else {
+      controller.beginWarriorMove();
     }
   };
   const handleDownloadSave = () => {
@@ -325,11 +440,17 @@ export function mountInterface(controller) {
   const handleBuyWarrior = () => trade(() => controller.buyWarriorAtMarket());
   confirmButton.addEventListener("click", handleConfirm);
   deconstructButton.addEventListener("click", handleToggleDeconstruction);
+  bridgeCrossingButton.addEventListener("click", handleBridgeCrossing);
   trainButton.addEventListener("click", handleTrainWarrior);
   rallyButton.addEventListener("click", handleSetRallyPoint);
   breadHealingButton.addEventListener("click", handleCycleBreadHealing);
+  manualHealButton.addEventListener("click", handleHealWarrior);
   saveButton.addEventListener("click", handleSaveGame);
   loadButton.addEventListener("click", handleLoadGame);
+  newGameButton.addEventListener("click", handleNewGame);
+  wolfCommandButton.addEventListener("click", handleWolfCommand);
+  cancelWolfTargetButton.addEventListener("click", handleCancelWolfTarget);
+  warriorMoveButton.addEventListener("click", handleWarriorMove);
   downloadSaveButton.addEventListener("click", handleDownloadSave);
   sellCropsButton.addEventListener("click", handleSellCrops);
   sellGrainButton.addEventListener("click", handleSellGrain);
@@ -348,11 +469,17 @@ export function mountInterface(controller) {
     }
     confirmButton.removeEventListener("click", handleConfirm);
     deconstructButton.removeEventListener("click", handleToggleDeconstruction);
+    bridgeCrossingButton.removeEventListener("click", handleBridgeCrossing);
     trainButton.removeEventListener("click", handleTrainWarrior);
     rallyButton.removeEventListener("click", handleSetRallyPoint);
     breadHealingButton.removeEventListener("click", handleCycleBreadHealing);
+    manualHealButton.removeEventListener("click", handleHealWarrior);
     saveButton.removeEventListener("click", handleSaveGame);
     loadButton.removeEventListener("click", handleLoadGame);
+    newGameButton.removeEventListener("click", handleNewGame);
+    wolfCommandButton.removeEventListener("click", handleWolfCommand);
+    cancelWolfTargetButton.removeEventListener("click", handleCancelWolfTarget);
+    warriorMoveButton.removeEventListener("click", handleWarriorMove);
     downloadSaveButton.removeEventListener("click", handleDownloadSave);
     sellCropsButton.removeEventListener("click", handleSellCrops);
     sellGrainButton.removeEventListener("click", handleSellGrain);

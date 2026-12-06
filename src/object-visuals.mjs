@@ -9,4 +9,10 @@ export const OBJECT_PALETTE = Object.freeze({
   watermill: Object.freeze({ base: 0x99744f, roof: 0x554b3b, accent: 0x82a6a0 }),
   bakery: Object.freeze({ base: 0xb6875d, roof: 0x65473c, accent: 0xe9aa68 }),
   market: Object.freeze({ base: 0xa57c58, roof: 0x625043, accent: 0xd4ba7d }),
+  ditch: Object.freeze({
+    base: 0x423b59,
+    roof: 0x423b59,
+    water: 0x7967b8,
+    accent: 0xc3b5f0,
+  }),
 });

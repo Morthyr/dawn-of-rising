@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { GameController } from "../src/game-controller.mjs";
+import { RIVER_POINTS } from "../src/world-map.mjs";
 
 function completeBarracks() {
   const controller = new GameController();
@@ -14,6 +15,7 @@ function completeBarracks() {
 
 test("a trained Warrior spawns at the selected Barracks rally point", () => {
   const controller = completeBarracks();
+  controller.state.map = { ...controller.state.map, riverPoints: RIVER_POINTS };
   const barracks = controller.state.objects.find(({ type }) => type === "barracks");
   const rallyPoint = { x: 650, y: 420 };
 

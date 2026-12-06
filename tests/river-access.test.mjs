@@ -7,7 +7,7 @@ import {
   createGameState,
   setBarracksRallyPoint,
 } from "../src/game-state.mjs";
-import { canTraverseSegment } from "../src/world-map.mjs";
+import { canTraverseSegment, RIVER_POINTS } from "../src/world-map.mjs";
 
 test("river crossing is blocked unless a completed Bridge spans the crossing", () => {
   const start = { x: 500, y: 270 };
@@ -20,6 +20,7 @@ test("river crossing is blocked unless a completed Bridge spans the crossing", (
 
 test("architect construction route cannot cross the river without a Bridge", () => {
   const state = createGameState();
+  state.map = { seed: 0, riverPoints: RIVER_POINTS };
   state.architect = { x: 500, y: 270 };
   state.selectedItem = "housing";
   state.selectedCost = 120;
@@ -30,6 +31,7 @@ test("architect construction route cannot cross the river without a Bridge", () 
 
 test("only Bridges can be placed in the river, and a completed Bridge enables its crossing", () => {
   const state = createGameState();
+  state.map = { seed: 0, riverPoints: RIVER_POINTS };
   state.architect = { x: 500, y: 270 };
   state.selectedItem = "housing";
   state.placement = { x: 680, y: 270 };
@@ -53,6 +55,7 @@ test("only Bridges can be placed in the river, and a completed Bridge enables it
 
 test("Barracks rally points cannot send Warriors across an unbridged river", () => {
   const state = createGameState();
+  state.map = { seed: 0, riverPoints: RIVER_POINTS };
   state.objects = [{
     id: 1,
     type: "barracks",

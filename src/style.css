@@ -281,6 +281,14 @@ h1 {
   background: repeating-linear-gradient(90deg, #80684c 0 3px, #bd9561 3px 5px);
 }
 
+.ditch-icon span {
+  width: 20px;
+  height: 8px;
+  border-top: 2px solid #c3b5f0;
+  border-bottom: 2px solid #c3b5f0;
+  background: #7967b8;
+}
+
 .barracks-icon span {
   width: 17px;
   height: 15px;
@@ -536,6 +544,29 @@ h1 {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 0 7px;
+}
+
+.save-slot-label,
+.save-slot-select {
+  grid-column: 1 / -1;
+}
+
+.save-slot-label {
+  margin-top: 9px;
+  color: #929b91;
+  font-family: "DM Mono", monospace;
+  font-size: 8px;
+  letter-spacing: 0.1em;
+}
+
+.save-slot-select {
+  min-height: 32px;
+  margin-top: 4px;
+  border: 1px solid #37413c;
+  background: #182120;
+  color: var(--paper);
+  font: inherit;
+  font-size: 10px;
 }
 
 .save-controls .secondary-button {

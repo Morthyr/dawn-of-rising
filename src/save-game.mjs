@@ -3,8 +3,10 @@ import {
   INVENTORY_ITEMS,
   WOLF_SPAWN_MAX_DELAY,
 } from "./game-state.mjs";
+import { RIVER_POINTS } from "./world-map.mjs";
 
 export const SAVE_GAME_KEY = "dawn-of-rising.save";
+export const SAVE_SLOT_COUNT = 3;
 
 const SAVE_VERSION = 1;
 const PERSISTED_FIELDS = [
@@ -17,6 +19,8 @@ const PERSISTED_FIELDS = [
   "grain",
   "bread",
   "breadHealingMode",
+  "map",
+  "commandTargetWolfId",
   "wolves",
   "wolfSpawnRemaining",
   "order",
@@ -29,8 +33,8 @@ const PERSISTED_FIELDS = [
   "nextObjectId",
 ];
 
-export function saveGame(storage, state) {
-  storage.setItem(SAVE_GAME_KEY, JSON.stringify(createSavePayload(state)));
+export function saveGame(storage, state, slot = 1) {
+  storage.setItem(getSaveKey(slot), JSON.stringify(createSavePayload(state)));
 }
 
 export function createSaveExport(state, trace, generatedAt = new Date().toISOString()) {
@@ -56,8 +60,8 @@ function createSavePayload(state) {
   return { version: SAVE_VERSION, state: savedState };
 }
 
-export function loadGame(storage) {
-  const serialized = storage.getItem(SAVE_GAME_KEY);
+export function loadGame(storage, slot = 1) {
+  const serialized = storage.getItem(getSaveKey(slot));
   if (serialized === null) {
     return null;
   }
@@ -77,6 +81,8 @@ export function loadGame(storage) {
   return {
     ...initialState,
     ...save.state,
+    map: save.state.map ?? { seed: 0, riverPoints: RIVER_POINTS },
+    commandTargetWolfId: save.state.commandTargetWolfId ?? null,
     wolfSpawnRemaining: Math.min(
       save.state.wolfSpawnRemaining ?? initialState.wolfSpawnRemaining,
       WOLF_SPAWN_MAX_DELAY,
@@ -85,6 +91,13 @@ export function loadGame(storage) {
     selectedCost: 0,
     placement: null,
   };
+}
+
+function getSaveKey(slot) {
+  if (!Number.isInteger(slot) || slot < 1 || slot > SAVE_SLOT_COUNT) {
+    throw new RangeError(`Save slot must be an integer from 1 to ${SAVE_SLOT_COUNT}.`);
+  }
+  return slot === 1 ? SAVE_GAME_KEY : `${SAVE_GAME_KEY}.${slot}`;
 }
 
 function isValidSave(save) {
@@ -125,6 +138,13 @@ function isValidSave(save) {
     ))
     || (state.breadHealingMode !== undefined
       && !["auto", "on", "off"].includes(state.breadHealingMode))
+    || (state.map !== undefined && !isValidMap(state.map))
+    || (state.commandTargetWolfId !== undefined && state.commandTargetWolfId !== null
+      && (!Number.isInteger(state.commandTargetWolfId)
+        || !Array.isArray(state.wolves)
+        || !state.wolves.some(({ id, health }) => (
+          id === state.commandTargetWolfId && health > 0
+        ))))
     || !isValidPointMap(state.rallyPoints)
     || !isValidProgressMap(state.farmProgress)
     || !isValidProgressMap(state.millProgress)
@@ -136,6 +156,14 @@ function isValidSave(save) {
     return false;
   }
   return true;
+}
+
+function isValidMap(map) {
+  return isRecord(map)
+    && Number.isFinite(map.seed)
+    && Array.isArray(map.riverPoints)
+    && map.riverPoints.length >= 2
+    && map.riverPoints.every(isFinitePoint);
 }
 
 function isValidWolf(wolf) {
@@ -157,7 +185,31 @@ function isValidObject(object) {
     && Number.isFinite(object.width)
     && object.width > 0
     && Number.isFinite(object.height)
-    && object.height > 0;
+    && object.height > 0
+    && (object.type !== "ditch" || isValidDitchEndpoints(object))
+    && (object.type !== "bridge" || (
+      (object.start === undefined && object.end === undefined)
+      || isValidBridgeEndpoints(object)
+    ))
+    && (object.type !== "warrior" || (
+      (object.kills === undefined || (Number.isInteger(object.kills) && object.kills >= 0))
+      && (object.breadHealCooldownRemaining === undefined
+        || (Number.isFinite(object.breadHealCooldownRemaining)
+          && object.breadHealCooldownRemaining >= 0))
+      && (object.moveTarget === undefined || object.moveTarget === null || isFinitePoint(object.moveTarget))
+    ));
+}
+
+function isValidDitchEndpoints(ditch) {
+  return isFinitePoint(ditch.start)
+    && isFinitePoint(ditch.end)
+    && Math.hypot(ditch.end.x - ditch.start.x, ditch.end.y - ditch.start.y) > 0;
+}
+
+function isValidBridgeEndpoints(bridge) {
+  return isFinitePoint(bridge.start)
+    && isFinitePoint(bridge.end)
+    && Math.hypot(bridge.end.x - bridge.start.x, bridge.end.y - bridge.start.y) > 0;
 }
 
 function isValidOrder(order) {
@@ -173,7 +225,20 @@ function isValidOrder(order) {
     && Number.isFinite(order.movementDuration)
     && Number.isFinite(order.movementElapsed)
     && Number.isFinite(order.constructionElapsed)
-    && Number.isFinite(order.progress);
+    && Number.isFinite(order.progress)
+    && (order.itemId !== "ditch" || (
+      isRecord(order.endpoints)
+      && isFinitePoint(order.endpoints.start)
+      && isFinitePoint(order.endpoints.end)
+      && Math.hypot(
+        order.endpoints.end.x - order.endpoints.start.x,
+        order.endpoints.end.y - order.endpoints.start.y,
+      ) > 0
+    ))
+    && (order.bridgeEndpoints === undefined || (
+      order.itemId === "bridge"
+      && isValidBridgeEndpoints(order.bridgeEndpoints)
+    ));
 }
 
 function isValidTraining(training, objects, type, idField) {

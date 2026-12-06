@@ -7,6 +7,7 @@ import {
   getWarriorCombatStatus,
 } from "../src/combat-visuals.mjs";
 import { GameController } from "../src/game-controller.mjs";
+import { RIVER_POINTS } from "../src/world-map.mjs";
 
 function randomSequence(values) {
   let index = 0;
@@ -452,7 +453,7 @@ test("each hit grants one XP and levels increase damage and XP requirements", ()
   assert.equal(levelThree.wolves[0].health, 93);
 });
 
-test("a Warrior rests for five seconds after killing a Wolf", () => {
+test("Warrior fatigue decreases by 100 ms per Wolf killed", () => {
   const state = createGameState();
   state.wolfSpawnRemaining = 100000;
   state.wolves = [{
@@ -479,7 +480,7 @@ test("a Warrior rests for five seconds after killing a Wolf", () => {
 
   const kill = advanceCombat(state, 1000, randomSequence([0.5, 0]));
   assert.equal(kill.wolves.length, 0);
-  assert.equal(kill.objects[0].fatigueRemaining, 5000);
+  assert.equal(kill.objects[0].fatigueRemaining, 4900);
   assert.equal(kill.objects[0].xp, 1);
 
   kill.wolves = [{
@@ -489,7 +490,7 @@ test("a Warrior rests for five seconds after killing a Wolf", () => {
     health: 100,
     attackElapsed: 0,
   }];
-  const resting = advanceCombat(kill, 4999, () => 0.5);
+  const resting = advanceCombat(kill, 4899, () => 0.5);
   assert.equal(resting.wolves[0].health, 100);
   assert.equal(resting.objects[0].fatigueRemaining, 1);
   assert.equal(resting.objects[0].x, 300);
@@ -501,7 +502,7 @@ test("a Warrior rests for five seconds after killing a Wolf", () => {
   assert.equal(attackingAgain.wolves[0].health, 97);
 });
 
-test("a resting Warrior consumes Bread to restore health to its level maximum", () => {
+test("a resting Warrior consumes Bread and heals 20 percent of current HP", () => {
   const state = createGameState();
   state.wolfSpawnRemaining = 100000;
   state.bread = 2;
@@ -523,7 +524,8 @@ test("a resting Warrior consumes Bread to restore health to its level maximum", 
   const recovered = advanceCombat(state, 1000, () => 0.5);
 
   assert.equal(recovered.bread, 1);
-  assert.equal(recovered.objects[0].health, 60);
+  assert.equal(recovered.objects[0].health, 54);
+  assert.equal(recovered.objects[0].breadHealCooldownRemaining, 1550);
   assert.equal(recovered.objects[0].fatigueRemaining, 2000);
 });
 
@@ -543,7 +545,7 @@ test("Warrior does not consume Bread outside rest or while already at full healt
   assert.equal(advanced.objects[1].health, 60);
 });
 
-test("Warrior level increases maximum health and reduces kill fatigue", () => {
+test("Warrior levels increase maximum health while each kill reduces fatigue", () => {
   const state = createGameState();
   state.wolfSpawnRemaining = 100000;
   state.objects = [{
@@ -804,6 +806,7 @@ test("frame-sized controller combat removes dead Wolves and advances a Warrior l
 
 test("units route over a completed Bridge instead of stopping at the river", () => {
   const state = createGameState();
+  state.map = { seed: 0, riverPoints: RIVER_POINTS };
   state.wolfSpawnRemaining = 100000;
   state.objects = [
     { id: 1, type: "warrior", x: 500, y: 300, width: 22, height: 32, health: 50 },
@@ -825,6 +828,7 @@ test("units route over a completed Bridge instead of stopping at the river", () 
 
 test("units do not move through an unbridged river", () => {
   const state = createGameState();
+  state.map = { seed: 0, riverPoints: RIVER_POINTS };
   state.wolfSpawnRemaining = 100000;
   state.objects = [{
     id: 1,
@@ -870,6 +874,7 @@ test("Wolves attack other completed structures after prioritizing Warriors", () 
 
 test("Wolves keep Warrior-first priority when other structures are nearby", () => {
   const state = createGameState();
+  state.map = { ...state.map, riverPoints: RIVER_POINTS };
   state.objects = [
     { id: 1, type: "market", x: 405, y: 300, health: 100 },
     { id: 2, type: "warrior", x: 600, y: 300, health: 50 },

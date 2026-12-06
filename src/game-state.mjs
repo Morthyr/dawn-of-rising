@@ -1,7 +1,10 @@
 import {
   canTraverseSegment,
+  generateRiverPoints,
   getTraversalWaypoint,
   isNearRiver,
+  isNearWater,
+  RIVER_POINTS,
 } from "./world-map.mjs";
 
 export const INVENTORY_ITEMS = Object.freeze([
@@ -15,6 +18,7 @@ export const INVENTORY_ITEMS = Object.freeze([
   Object.freeze({ id: "watermill", name: "Watermill", cost: 180, width: 76, height: 68 }),
   Object.freeze({ id: "bakery", name: "Bakery", cost: 140, width: 72, height: 62 }),
   Object.freeze({ id: "market", name: "Market", cost: 200, width: 76, height: 64 }),
+  Object.freeze({ id: "ditch", name: "Ditch", cost: 1, width: 1, height: 60 }),
 ]);
 
 export const MARKET_SELL_PRICES = Object.freeze({
@@ -60,7 +64,7 @@ const WARRIOR_XP_START = 10;
 const WARRIOR_XP_GROWTH = 1.2;
 const WARRIOR_KILL_FATIGUE = 5000;
 const WARRIOR_HEALTH_PER_LEVEL = 10;
-const WARRIOR_FATIGUE_REDUCTION_PER_LEVEL = 100;
+const WARRIOR_FATIGUE_REDUCTION_PER_KILL = 100;
 const WARRIOR_STOMP_LEVEL = 5;
 const WARRIOR_STOMP_DAMAGE = 8;
 const WARRIOR_STOMP_RADIUS = 60;
@@ -69,12 +73,15 @@ const WARRIOR_HEALTH_REGEN_INTERVAL = 5000;
 const ATTACK_EFFECT_DURATION = 240;
 const WOLF_TARGET_PRIORITY = Object.freeze(["warrior", "farm", "housing"]);
 
-export function createGameState(random = Math.random) {
+export function createGameState(random = Math.random, mapSeed = Math.random()) {
+  const map = { seed: mapSeed, riverPoints: generateRiverPoints(mapSeed) };
   return {
     resources: 1000,
     selectedItem: null,
     selectedCost: 0,
     placement: null,
+    ditchStart: null,
+    bridgeEndpoints: null,
     architect: { x: 120, y: 380 },
     objects: [{
       id: 0,
@@ -89,6 +96,8 @@ export function createGameState(random = Math.random) {
       xp: 0,
       xpToNextLevel: WARRIOR_XP_START,
       fatigueRemaining: 0,
+      kills: 0,
+      breadHealCooldownRemaining: 0,
       healthRegenElapsed: 0,
       restBreadConsumed: false,
       stompCooldownRemaining: 0,
@@ -101,6 +110,8 @@ export function createGameState(random = Math.random) {
     grain: 0,
     bread: 0,
     breadHealingMode: "auto",
+    map,
+    commandTargetWolfId: null,
     wolves: [],
     wolfSpawnRemaining: WOLF_SPAWN_MIN
       + Math.floor(readRandom(random) * (WOLF_SPAWN_MAX_DELAY - WOLF_SPAWN_MIN + 1)),
@@ -134,8 +145,12 @@ export function isFarmWatered(state, farm) {
   ));
 }
 
-export function isWatermillBesideRiver(watermill) {
-  return isNearRiver(watermill, WATERMILL_RIVER_RANGE);
+export function isWatermillBesideRiver(watermill, riverPoints = RIVER_POINTS) {
+  return isNearRiver(watermill, WATERMILL_RIVER_RANGE, riverPoints);
+}
+
+function getRiverPoints(state) {
+  return state.map?.riverPoints ?? RIVER_POINTS;
 }
 
 export function getWarriorMaximumHealth(warriorOrLevel = 1) {
@@ -145,10 +160,10 @@ export function getWarriorMaximumHealth(warriorOrLevel = 1) {
   return WARRIOR_MAX_HEALTH + (Math.max(1, level) - 1) * WARRIOR_HEALTH_PER_LEVEL;
 }
 
-export function getWarriorKillFatigue(level = 1) {
+export function getWarriorKillFatigue(kills = 0) {
   return Math.max(
     0,
-    WARRIOR_KILL_FATIGUE - (Math.max(1, level) - 1) * WARRIOR_FATIGUE_REDUCTION_PER_LEVEL,
+    WARRIOR_KILL_FATIGUE - Math.max(0, kills) * WARRIOR_FATIGUE_REDUCTION_PER_KILL,
   );
 }
 
@@ -163,8 +178,55 @@ export function cycleBreadHealingMode(state) {
   };
 }
 
+export function healWarriorWithBread(state, warriorId) {
+  const warrior = state.objects.find(({ id, type }) => id === warriorId && type === "warrior");
+  if (!warrior) {
+    throw new RangeError("Select a Warrior before using Bread to heal.");
+  }
+  if (warrior.level < 3) {
+    throw new Error("Bread healing can be triggered manually from Warrior level 3.");
+  }
+  if (warrior.health >= getWarriorMaximumHealth(warrior)) {
+    throw new Error("This Warrior is already at full health.");
+  }
+  if (state.bread < 1) {
+    throw new Error("Not enough Bread to heal this Warrior.");
+  }
+  if ((warrior.breadHealCooldownRemaining ?? 0) > 0) {
+    throw new Error("This Warrior's Bread healing is on cooldown.");
+  }
+  const cooldown = getWarriorKillFatigue(warrior.kills ?? 0) / 2;
+  const healing = Math.min(
+    warrior.health * 0.2,
+    30,
+    getWarriorMaximumHealth(warrior) - warrior.health,
+  );
+  return {
+    ...state,
+    bread: state.bread - 1,
+    objects: state.objects.map((object) => (
+      object.id === warriorId
+        ? {
+          ...object,
+          health: object.health + healing,
+          healthRegenElapsed: 0,
+          breadHealCooldownRemaining: cooldown,
+        }
+        : object
+    )),
+  };
+}
+
 function getCompletedBridges(state) {
   return state.objects.filter(({ type }) => type === "bridge");
+}
+
+function getCompletedDitches(state) {
+  return state.objects.filter(({ type }) => type === "ditch");
+}
+
+function getWaterways(state) {
+  return getCompletedDitches(state);
 }
 
 export function getMarketStock(state) {
@@ -225,8 +287,14 @@ export function buyWarriorAtMarket(state, marketId) {
     { x: market.x, y: market.y - market.height / 2 - 18 },
   ];
   const spawnPosition = spawnPositions.find((position) => (
-    !isNearRiver(position, 30)
-    && canTraverseSegment(market, position, getCompletedBridges(state))
+    !isNearWater(position, 30, getWaterways(state), getRiverPoints(state))
+    && canTraverseSegment(
+      market,
+      position,
+      getCompletedBridges(state),
+      getWaterways(state),
+      getRiverPoints(state),
+    )
   ));
   if (!spawnPosition) {
     throw new Error("No safe, land-based Warrior spawn position is available beside this Market.");
@@ -241,6 +309,17 @@ export function buyWarriorAtMarket(state, marketId) {
     height: 32,
     health: WARRIOR_MAX_HEALTH,
     attackElapsed: 0,
+    level: 1,
+    xp: 0,
+    xpToNextLevel: WARRIOR_XP_START,
+    fatigueRemaining: 0,
+    kills: 0,
+    breadHealCooldownRemaining: 0,
+    healthRegenElapsed: 0,
+    restBreadConsumed: false,
+    stompCooldownRemaining: 0,
+    stompEffectRemaining: 0,
+    attackEffectRemaining: 0,
   };
   return {
     ...state,
@@ -252,7 +331,14 @@ export function buyWarriorAtMarket(state, marketId) {
 }
 
 export function clearInventorySelection(state) {
-  return { ...state, selectedItem: null, selectedCost: 0, placement: null };
+  return {
+    ...state,
+    selectedItem: null,
+    selectedCost: 0,
+    placement: null,
+    ditchStart: null,
+    bridgeEndpoints: null,
+  };
 }
 
 export function selectInventoryItem(state, itemId) {
@@ -260,7 +346,14 @@ export function selectInventoryItem(state, itemId) {
   if (isConstructionActive(state)) {
     return state;
   }
-  return { ...state, selectedItem: item.id, selectedCost: item.cost, placement: null };
+  return {
+    ...state,
+    selectedItem: item.id,
+    selectedCost: item.cost,
+    placement: null,
+    ditchStart: null,
+    bridgeEndpoints: null,
+  };
 }
 
 export function setPlacement(state, position) {
@@ -273,7 +366,60 @@ export function setPlacement(state, position) {
   if (isConstructionActive(state)) {
     return state;
   }
+  if (state.selectedItem === "ditch") {
+    if (!state.ditchStart) {
+      return { ...state, ditchStart: { x: position.x, y: position.y }, placement: null };
+    }
+    const length = Math.hypot(
+      position.x - state.ditchStart.x,
+      position.y - state.ditchStart.y,
+    );
+    if (length === 0) {
+      return { ...state, placement: null };
+    }
+    return {
+      ...state,
+      placement: { x: position.x, y: position.y },
+      selectedCost: Math.ceil(length),
+    };
+  }
   return { ...state, placement: { x: position.x, y: position.y } };
+}
+
+export function confirmBridgeCrossing(state, start, end) {
+  if (
+    !Number.isFinite(start?.x)
+    || !Number.isFinite(start?.y)
+    || !Number.isFinite(end?.x)
+    || !Number.isFinite(end?.y)
+  ) {
+    throw new TypeError("Bridge bank coordinates must be finite numbers.");
+  }
+  const length = Math.hypot(end.x - start.x, end.y - start.y);
+  if (length === 0) {
+    throw new Error("Choose two distinct points on opposite river banks.");
+  }
+  const riverPoints = getRiverPoints(state);
+  if (
+    isNearRiver(start, 31, riverPoints)
+    || isNearRiver(end, 31, riverPoints)
+    || canTraverseSegment(start, end, [], [], riverPoints)
+  ) {
+    throw new Error("Choose one point on each bank of the river.");
+  }
+  return confirmPlacement({
+    ...state,
+    selectedItem: "bridge",
+    selectedCost: getInventoryItem("bridge").cost,
+    placement: {
+      x: (start.x + end.x) / 2,
+      y: (start.y + end.y) / 2,
+    },
+    bridgeEndpoints: {
+      start: { x: start.x, y: start.y },
+      end: { x: end.x, y: end.y },
+    },
+  });
 }
 
 export function confirmPlacement(state) {
@@ -281,25 +427,90 @@ export function confirmPlacement(state) {
     throw new Error("Select an inventory item and placement before confirming.");
   }
   const item = getInventoryItem(state.selectedItem);
-  if (item.id !== "bridge" && isNearRiver(state.placement, 30)) {
-    throw new Error("Only a Bridge can be placed in the river.");
+  const ditchEndpoints = item.id === "ditch"
+    ? { start: state.ditchStart, end: state.placement }
+    : null;
+  const ditchLength = ditchEndpoints?.start
+    ? Math.hypot(
+      ditchEndpoints.end.x - ditchEndpoints.start.x,
+      ditchEndpoints.end.y - ditchEndpoints.start.y,
+    )
+    : 0;
+  const bridgeEndpoints = item.id === "bridge" ? state.bridgeEndpoints : null;
+  const bridgeLength = bridgeEndpoints
+    ? Math.hypot(
+      bridgeEndpoints.end.x - bridgeEndpoints.start.x,
+      bridgeEndpoints.end.y - bridgeEndpoints.start.y,
+    )
+    : 0;
+  if (item.id === "ditch" && (!ditchEndpoints.start || ditchLength === 0)) {
+    throw new Error("Choose two distinct endpoints for the Ditch.");
   }
-  if (item.id === "bridge" && !isNearRiver(state.placement, 30)) {
-    throw new Error("A Bridge must span the river.");
+  if (bridgeEndpoints && bridgeLength === 0) {
+    throw new Error("Choose two distinct points on opposite river banks.");
   }
-  if (state.resources < item.cost) {
-    throw new Error(`Not enough supplies to construct ${item.name}.`);
+  const target = ditchEndpoints
+    ? {
+      x: (ditchEndpoints.start.x + ditchEndpoints.end.x) / 2,
+      y: (ditchEndpoints.start.y + ditchEndpoints.end.y) / 2,
+    }
+    : state.placement;
+  const ditchNormal = ditchEndpoints && ditchLength > 0
+    ? {
+      x: -(ditchEndpoints.end.y - ditchEndpoints.start.y) / ditchLength,
+      y: (ditchEndpoints.end.x - ditchEndpoints.start.x) / ditchLength,
+    }
+    : null;
+  const cost = ditchEndpoints ? Math.ceil(ditchLength) : item.cost;
+  const ditches = getWaterways(state);
+  const riverPoints = getRiverPoints(state);
+  if (
+    item.id !== "bridge"
+    && item.id !== "ditch"
+    && isNearWater(state.placement, 30, ditches, riverPoints)
+  ) {
+    throw new Error("Only a Bridge can be placed in the river or Ditch.");
+  }
+  if (item.id === "bridge" && !isNearWater(state.placement, 30, ditches, riverPoints)) {
+    throw new Error("A Bridge must span the river or a Ditch.");
+  }
+  if (state.resources < cost) {
+    throw new Error(`Not enough supplies to construct ${item.name} (requires ${cost}).`);
   }
   if (isConstructionActive(state)) {
     throw new Error("The architect is already working on an order.");
   }
 
-  const side = state.placement.x >= item.width ? -1 : 1;
-  const destination = {
-    x: state.placement.x + side * (item.width / 2 + 22),
-    y: state.placement.y,
+  const side = target.x >= item.width ? -1 : 1;
+  const defaultDestination = {
+    x: target.x + side * (item.width / 2 + 22),
+    y: target.y,
   };
-  if (!canTraverseSegment(state.architect, destination, getCompletedBridges(state))) {
+  let destinationCandidates;
+  if (bridgeEndpoints) {
+    destinationCandidates = [bridgeEndpoints.start, bridgeEndpoints.end];
+  } else if (ditchEndpoints) {
+    const offset = 30 + 22;
+    destinationCandidates = [
+      { x: target.x + ditchNormal.x * offset, y: target.y + ditchNormal.y * offset },
+      { x: target.x - ditchNormal.x * offset, y: target.y - ditchNormal.y * offset },
+    ];
+  } else {
+    destinationCandidates = [
+      defaultDestination,
+      {
+        x: target.x - side * (item.width / 2 + 22),
+        y: target.y,
+      },
+    ];
+  }
+  const destination = destinationCandidates.find((candidate) => (
+    canTraverseSegment(state.architect, candidate, getCompletedBridges(state), ditches, riverPoints)
+  ));
+  if (!destination && ditchEndpoints) {
+    throw new Error("Construction route blocked: choose a Ditch site reachable without crossing water.");
+  }
+  if (!destination) {
     throw new Error("Construction route blocked: river crossing requires a completed Bridge.");
   }
   const distance = Math.hypot(
@@ -311,11 +522,15 @@ export function confirmPlacement(state) {
     ...state,
     selectedItem: null,
     selectedCost: 0,
-    resources: state.resources - item.cost,
+    ditchStart: null,
+    bridgeEndpoints: null,
+    resources: state.resources - cost,
     order: {
       status: "moving",
       itemId: item.id,
-      target: { ...state.placement },
+      target,
+      ...(ditchEndpoints ? { endpoints: ditchEndpoints } : {}),
+      ...(bridgeEndpoints ? { bridgeEndpoints } : {}),
       destination,
       origin: { ...state.architect },
       movementDuration: Math.max(300, (distance / WALK_SPEED) * 1000),
@@ -369,8 +584,26 @@ export function advanceConstruction(state, deltaMs) {
     type: order.itemId,
     x: order.target.x,
     y: order.target.y,
-    width: item.width,
-    height: item.height,
+    width: order.endpoints
+      ? Math.hypot(
+        order.endpoints.end.x - order.endpoints.start.x,
+        order.endpoints.end.y - order.endpoints.start.y,
+      )
+      : order.bridgeEndpoints
+        ? Math.hypot(
+          order.bridgeEndpoints.end.x - order.bridgeEndpoints.start.x,
+          order.bridgeEndpoints.end.y - order.bridgeEndpoints.start.y,
+        )
+      : item.width,
+    height: order.endpoints ? 60 : item.height,
+    ...(order.endpoints ? {
+      start: { ...order.endpoints.start },
+      end: { ...order.endpoints.end },
+    } : {}),
+    ...(order.bridgeEndpoints ? {
+      start: { ...order.bridgeEndpoints.start },
+      end: { ...order.bridgeEndpoints.end },
+    } : {}),
     ...(item.id === "farm" || item.id === "housing" ? { health: 100 } : {}),
   };
   order.status = "completed";
@@ -439,7 +672,13 @@ export function advanceWarriorTraining(state, deltaMs) {
     y: barracks.y + barracks.height / 2,
   };
   const spawnPosition = rallyPoint
-    && canTraverseSegment(barracks, rallyPoint, getCompletedBridges(state))
+    && canTraverseSegment(
+      barracks,
+      rallyPoint,
+      getCompletedBridges(state),
+      getWaterways(state),
+      getRiverPoints(state),
+    )
     ? rallyPoint
     : defaultSpawn;
   const warrior = {
@@ -451,6 +690,17 @@ export function advanceWarriorTraining(state, deltaMs) {
     height: 32,
     health: WARRIOR_MAX_HEALTH,
     attackElapsed: 0,
+    level: 1,
+    xp: 0,
+    xpToNextLevel: WARRIOR_XP_START,
+    fatigueRemaining: 0,
+    kills: 0,
+    breadHealCooldownRemaining: 0,
+    healthRegenElapsed: 0,
+    restBreadConsumed: false,
+    stompCooldownRemaining: 0,
+    stompEffectRemaining: 0,
+    attackEffectRemaining: 0,
   };
   return {
     ...state,
@@ -523,7 +773,7 @@ export function advanceEconomy(state, deltaMs) {
   let grain = state.grain;
   const millProgress = {};
   for (const mill of mills) {
-    if (!isWatermillBesideRiver(mill) || crops < CROPS_PER_GRAIN) {
+    if (!isWatermillBesideRiver(mill, getRiverPoints(state)) || crops < CROPS_PER_GRAIN) {
       millProgress[mill.id] = 0;
       continue;
     }
@@ -562,29 +812,42 @@ export function getWolfTarget(state, wolf) {
     state.objects,
     wolf,
     getCompletedBridges(state),
+    getWaterways(state),
+    getRiverPoints(state),
   );
 }
 
 export function getWarriorTarget(state, warrior) {
+  const riverPoints = getRiverPoints(state);
+  const commandTargetWolfId = state.commandTargetWolfId ?? null;
+  if (warrior.moveTarget) {
+    return null;
+  }
+  if (commandTargetWolfId !== null) {
+    const target = state.wolves.find(({ id }) => id === commandTargetWolfId);
+    return target?.health > 0 ? target : null;
+  }
   return getWarriorTargetWithBridges(
     state.wolves,
     warrior,
     getCompletedBridges(state),
+    getWaterways(state),
+    riverPoints,
   );
 }
 
-function getWolfTargetWithBridges(objects, wolf, bridges) {
+function getWolfTargetWithBridges(objects, wolf, bridges, ditches, riverPoints) {
   for (let priority = 0; priority <= WOLF_TARGET_PRIORITY.length; priority += 1) {
     let closest = null;
     let closestDistance = Infinity;
     for (const object of objects) {
       const isTargetType = priority === WOLF_TARGET_PRIORITY.length
-        ? !WOLF_TARGET_PRIORITY.includes(object.type)
+        ? !WOLF_TARGET_PRIORITY.includes(object.type) && object.type !== "ditch"
         : object.type === WOLF_TARGET_PRIORITY[priority];
       if (
         !isTargetType
         || (object.health ?? (object.type === "warrior" ? WARRIOR_MAX_HEALTH : 100)) <= 0
-        || !getTraversalWaypoint(wolf.position, object, bridges)
+        || !getTraversalWaypoint(wolf.position, object, bridges, ditches, riverPoints)
       ) {
         continue;
       }
@@ -602,11 +865,25 @@ function getWolfTargetWithBridges(objects, wolf, bridges) {
   return null;
 }
 
-function getWarriorTargetWithBridges(wolves, warrior, bridges) {
+function getWarriorTargetWithBridges(
+  wolves,
+  warrior,
+  bridges,
+  ditches,
+  riverPoints,
+  commandTargetWolfId = null,
+) {
+  if (commandTargetWolfId !== null) {
+    const target = wolves.find(({ id }) => id === commandTargetWolfId);
+    return target?.health > 0 ? target : null;
+  }
   let closest = null;
   let closestDistance = Infinity;
   for (const wolf of wolves) {
-    if (wolf.health <= 0 || !getTraversalWaypoint(warrior, wolf.position, bridges)) {
+    if (
+      wolf.health <= 0
+      || !getTraversalWaypoint(warrior, wolf.position, bridges, ditches, riverPoints)
+    ) {
       continue;
     }
 
@@ -646,11 +923,14 @@ export function advanceCombat(state, deltaMs, random = Math.random) {
       xp: object.xp ?? 0,
       xpToNextLevel: object.xpToNextLevel ?? WARRIOR_XP_START,
       fatigueRemaining: object.fatigueRemaining ?? 0,
+      kills: object.kills ?? 0,
+      breadHealCooldownRemaining: object.breadHealCooldownRemaining ?? 0,
       healthRegenElapsed: object.healthRegenElapsed ?? 0,
       restBreadConsumed: object.restBreadConsumed ?? false,
       stompCooldownRemaining: object.stompCooldownRemaining ?? 0,
       stompEffectRemaining: object.stompEffectRemaining ?? 0,
       attackEffectRemaining: object.attackEffectRemaining ?? 0,
+      moveTarget: object.moveTarget ? { ...object.moveTarget } : null,
     };
   });
   wolves = wolves.map((wolf) => ({
@@ -662,6 +942,9 @@ export function advanceCombat(state, deltaMs, random = Math.random) {
   let spawnRemaining = state.wolfSpawnRemaining;
   let spawnedCount = 0;
   const bridges = getCompletedBridges(state);
+  const ditches = getWaterways(state);
+  const riverPoints = getRiverPoints(state);
+  const commandTargetWolfId = state.commandTargetWolfId ?? null;
   let warriorsLost = 0;
   while (remaining > 0) {
     if (spawnRemaining <= 0) {
@@ -675,10 +958,22 @@ export function advanceCombat(state, deltaMs, random = Math.random) {
     const warriorTargets = new Map();
     for (const warrior of objects) {
       if (warrior.type === "warrior") {
-        const target = getWarriorTargetWithBridges(wolves, warrior, bridges);
+        const target = warrior.moveTarget
+          ? null
+          : getWarriorTargetWithBridges(
+            wolves,
+            warrior,
+            bridges,
+            ditches,
+            riverPoints,
+            commandTargetWolfId,
+          );
         warriorTargets.set(warrior, target);
         if (warrior.fatigueRemaining > 0) {
           step = Math.min(step, warrior.fatigueRemaining);
+        }
+        if (warrior.breadHealCooldownRemaining > 0) {
+          step = Math.min(step, warrior.breadHealCooldownRemaining);
         }
         if (
           target
@@ -699,7 +994,7 @@ export function advanceCombat(state, deltaMs, random = Math.random) {
     }
     const wolfTargets = new Map();
     for (const wolf of wolves) {
-      const target = getWolfTargetWithBridges(objects, wolf, bridges);
+      const target = getWolfTargetWithBridges(objects, wolf, bridges, ditches, riverPoints);
       wolfTargets.set(wolf, target);
       if (
         target
@@ -726,26 +1021,36 @@ export function advanceCombat(state, deltaMs, random = Math.random) {
         } else {
           warrior.healthRegenElapsed = 0;
         }
-        if (
-          wasResting
-          && !warrior.restBreadConsumed
-          && bread > 0
-          && warrior.health < maximumHealth
-          && (state.breadHealingMode === "on"
-            || (state.breadHealingMode === "auto" && bread > BREAD_HEALING_RESERVE))
-        ) {
-          bread -= 1;
-          warrior.health = maximumHealth;
-          warrior.healthRegenElapsed = 0;
-          warrior.restBreadConsumed = true;
-        }
         warrior.fatigueRemaining = Math.max(0, warrior.fatigueRemaining - step);
-        if (wasResting && warrior.fatigueRemaining === 0) {
-          warrior.restBreadConsumed = false;
-        }
         warrior.attackEffectRemaining = Math.max(0, warrior.attackEffectRemaining - step);
         warrior.stompEffectRemaining = Math.max(0, warrior.stompEffectRemaining - step);
         warrior.stompCooldownRemaining = Math.max(0, warrior.stompCooldownRemaining - step);
+        warrior.breadHealCooldownRemaining = Math.max(
+          0,
+          warrior.breadHealCooldownRemaining - step,
+        );
+        if (
+          wasResting
+          && bread > 0
+          && warrior.health < maximumHealth
+          && warrior.breadHealCooldownRemaining <= 0
+          && ((state.breadHealingMode ?? "auto") === "on"
+            || ((state.breadHealingMode ?? "auto") === "auto"
+              && bread > BREAD_HEALING_RESERVE))
+        ) {
+          bread -= 1;
+          warrior.health += Math.min(
+            warrior.health * 0.2,
+            30,
+            maximumHealth - warrior.health,
+          );
+          warrior.healthRegenElapsed = 0;
+          warrior.restBreadConsumed = true;
+          warrior.breadHealCooldownRemaining = getWarriorKillFatigue(warrior.kills) / 2;
+        }
+        if (wasResting && warrior.fatigueRemaining === 0) {
+          warrior.restBreadConsumed = false;
+        }
       }
     }
     for (const wolf of wolves) {
@@ -768,12 +1073,12 @@ export function advanceCombat(state, deltaMs, random = Math.random) {
           distanceBetween(warrior, wolf.position) <= WARRIOR_STOMP_RADIUS
         ));
         if (stompTargets.length > 0) {
-          let killedWolf = false;
+          let killedCount = 0;
           for (const target of stompTargets) {
             target.health -= WARRIOR_STOMP_DAMAGE;
             warrior.xp += 1;
             if (target.health <= 0) {
-              killedWolf = true;
+              killedCount += 1;
             }
           }
           applyWarriorExperience(warrior);
@@ -782,9 +1087,9 @@ export function advanceCombat(state, deltaMs, random = Math.random) {
           warrior.stompEffectRemaining = ATTACK_EFFECT_DURATION;
           warrior.stompPosition = { x: warrior.x, y: warrior.y };
           stompedThisStep = true;
-          if (killedWolf) {
-            warrior.fatigueRemaining = getWarriorKillFatigue(warrior.level);
-            warrior.restBreadConsumed = false;
+          if (killedCount > 0) {
+            warrior.kills += killedCount;
+            warrior.fatigueRemaining = getWarriorKillFatigue(warrior.kills);
           }
         }
       }
@@ -792,10 +1097,26 @@ export function advanceCombat(state, deltaMs, random = Math.random) {
       if (!stompedThisStep && warrior.fatigueRemaining <= 0) {
         let target = warriorTargets.get(warrior);
         if (target && !wolves.includes(target)) {
-          target = getWarriorTargetWithBridges(wolves, warrior, bridges);
+          target = getWarriorTargetWithBridges(
+            wolves,
+            warrior,
+            bridges,
+            ditches,
+            riverPoints,
+            commandTargetWolfId,
+          );
         }
         if (target) {
-          moveToward(warrior, target.position, step, WARRIOR_MOVE_SPEED, COMBAT_RANGE, bridges);
+          moveToward(
+            warrior,
+            target.position,
+            step,
+            WARRIOR_MOVE_SPEED,
+            COMBAT_RANGE,
+            bridges,
+            ditches,
+            riverPoints,
+          );
           if (isWithinCombatRange(warrior, target.position)) {
             warrior.attackElapsed += step;
             if (warrior.attackElapsed >= WARRIOR_ATTACK_INTERVAL) {
@@ -810,13 +1131,30 @@ export function advanceCombat(state, deltaMs, random = Math.random) {
               warrior.attackTargetPosition = { ...target.position };
               if (target.health <= 0) {
                 wolves = wolves.filter(({ id }) => id !== target.id);
-                warrior.fatigueRemaining = getWarriorKillFatigue(warrior.level);
-                warrior.restBreadConsumed = false;
+                warrior.kills += 1;
+                warrior.fatigueRemaining = getWarriorKillFatigue(warrior.kills);
               }
             }
           }
         } else {
           warrior.attackElapsed = 0;
+          if (warrior.moveTarget) {
+            moveToward(
+              warrior,
+              warrior.moveTarget,
+              step,
+              WARRIOR_MOVE_SPEED,
+              0,
+              bridges,
+              ditches,
+              riverPoints,
+            );
+            if (distanceBetween(warrior, warrior.moveTarget) <= 0.5) {
+              warrior.x = warrior.moveTarget.x;
+              warrior.y = warrior.moveTarget.y;
+              warrior.moveTarget = null;
+            }
+          }
         }
       }
     }
@@ -824,11 +1162,31 @@ export function advanceCombat(state, deltaMs, random = Math.random) {
     for (const wolf of wolves) {
       let target = wolfTargets.get(wolf);
       if (target && !objects.includes(target)) {
-        target = getWolfTargetWithBridges(objects, wolf, bridges);
+        target = getWolfTargetWithBridges(objects, wolf, bridges, ditches, riverPoints);
       }
       if (target) {
         const destination = target.type === "warrior" ? target : { x: target.x, y: target.y };
-        moveToward(wolf.position, destination, step, WOLF_MOVE_SPEED, COMBAT_RANGE, bridges);
+        const crowded = wolves.some((otherWolf) => (
+          otherWolf.id !== wolf.id
+          && distanceBetween(otherWolf.position, wolf.position) < 24
+        ));
+        const approachAngle = wolf.id * 2.399963229728653;
+        const approachPosition = crowded
+          ? {
+            x: destination.x + Math.cos(approachAngle) * (COMBAT_RANGE - 8),
+            y: destination.y + Math.sin(approachAngle) * (COMBAT_RANGE - 8),
+          }
+          : destination;
+        moveToward(
+          wolf.position,
+          approachPosition,
+          step,
+          WOLF_MOVE_SPEED,
+          crowded ? 3 : COMBAT_RANGE,
+          bridges,
+          ditches,
+          riverPoints,
+        );
         if (isWithinCombatRange(wolf.position, destination)) {
           wolf.attackElapsed += step;
           if (wolf.attackElapsed >= WOLF_ATTACK_INTERVAL) {
@@ -865,6 +1223,10 @@ export function advanceCombat(state, deltaMs, random = Math.random) {
     warriors: Math.max(0, state.warriors - warriorsLost),
     wolfSpawnRemaining: spawnRemaining,
     nextObjectId: state.nextObjectId + spawnedCount,
+    commandTargetWolfId: commandTargetWolfId !== null
+      && !wolves.some(({ id }) => id === commandTargetWolfId)
+      ? null
+      : commandTargetWolfId,
   };
 }
 
@@ -911,12 +1273,21 @@ function applyWarriorExperience(warrior) {
   );
 }
 
-function moveToward(position, target, deltaMs, speed, stopDistance, bridges) {
+function moveToward(
+  position,
+  target,
+  deltaMs,
+  speed,
+  stopDistance,
+  bridges,
+  ditches,
+  riverPoints,
+) {
   const distance = distanceBetween(position, target);
   if (distance <= stopDistance + COMBAT_RANGE_TOLERANCE) {
     return;
   }
-  const waypoint = getTraversalWaypoint(position, target, bridges);
+  const waypoint = getTraversalWaypoint(position, target, bridges, ditches, riverPoints);
   if (!waypoint) {
     return;
   }
@@ -949,7 +1320,13 @@ export function setBarracksRallyPoint(state, barracksId, position) {
   if (!Number.isFinite(position?.x) || !Number.isFinite(position?.y)) {
     throw new TypeError("Rally point coordinates must be finite numbers.");
   }
-  if (!canTraverseSegment(barracks, position, getCompletedBridges(state))) {
+  if (!canTraverseSegment(
+    barracks,
+    position,
+    getCompletedBridges(state),
+    getWaterways(state),
+    getRiverPoints(state),
+  )) {
     throw new Error("Rally route blocked: river crossing requires a completed Bridge.");
   }
   return {

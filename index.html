@@ -49,7 +49,7 @@
 
           <div class="section-heading">
             <span>INVENTORY</span>
-            <span class="section-count">10 PLANS</span>
+            <span class="section-count">11 PLANS</span>
           </div>
           <div class="inventory" role="group" aria-label="Construction inventory">
             <button class="inventory-card" type="button" data-item="building" aria-pressed="false">
@@ -66,6 +66,11 @@
               <span class="item-icon bridge-icon" aria-hidden="true"><span></span></span>
               <span class="item-copy"><strong>Bridge</strong><small>Crossing</small></span>
               <span class="item-cost"><b>60</b><small>SUPPLIES</small></span>
+            </button>
+            <button class="inventory-card" type="button" data-item="ditch" aria-pressed="false">
+              <span class="item-icon ditch-icon" aria-hidden="true"><span></span></span>
+              <span class="item-copy"><strong>Ditch</strong><small>Water barrier</small></span>
+              <span class="item-cost"><b>1 / yd</b><small>SUPPLIES</small></span>
             </button>
             <button class="inventory-card" type="button" data-item="barracks" aria-pressed="false">
               <span class="item-icon barracks-icon" aria-hidden="true"><span></span></span>
@@ -119,6 +124,9 @@
             <button class="secondary-button" id="deconstruct-button" type="button" aria-pressed="false">
               <span class="remove-icon" aria-hidden="true">−</span> Deconstruct
             </button>
+            <button class="secondary-button" id="bridge-crossing-button" type="button">
+              Build Bridge · select both banks
+            </button>
             <button class="secondary-button training-button" id="train-button" type="button" hidden>
               <span class="warrior-icon" aria-hidden="true">♟</span>
               <span id="train-label">Train Warrior · 2 sec</span>
@@ -127,8 +135,20 @@
               <span class="rally-icon" aria-hidden="true">⌖</span>
               <span id="rally-label">Set rally point</span>
             </button>
+            <button class="secondary-button" id="manual-heal-button" type="button" hidden disabled>
+              Heal Warrior with Bread
+            </button>
+            <button class="secondary-button" id="warrior-move-button" type="button" hidden>
+              Move Warrior
+            </button>
             <button class="secondary-button" id="bread-healing-button" type="button" aria-label="Bread healing mode: Auto">
               Bread healing · Auto
+            </button>
+            <button class="secondary-button" id="wolf-command-button" type="button">
+              Target a Wolf
+            </button>
+            <button class="secondary-button" id="cancel-wolf-target-button" type="button" hidden>
+              Cancel Wolf focus
             </button>
             <div class="market-controls" id="market-controls" hidden>
               <span class="market-heading">MARKET TRADES</span>
@@ -140,8 +160,15 @@
               <p class="market-status" id="market-status" aria-live="polite"></p>
             </div>
             <div class="save-controls">
+              <label class="save-slot-label" for="save-slot">GAME SLOT</label>
+              <select id="save-slot" class="save-slot-select" aria-label="Game save slot">
+                <option value="1">Slot 1</option>
+                <option value="2">Slot 2</option>
+                <option value="3">Slot 3</option>
+              </select>
               <button class="secondary-button" id="save-button" type="button">Save game</button>
               <button class="secondary-button" id="load-button" type="button">Load game</button>
+              <button class="secondary-button" id="new-game-button" type="button">New game · fresh map</button>
               <button class="secondary-button" id="download-save-button" type="button">Download save + trace</button>
               <p class="save-status" id="save-status" aria-live="polite"></p>
             </div>

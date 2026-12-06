@@ -144,12 +144,33 @@ test("save and load preserve Warrior recovery and Stomp cooldown state", () => {
     xp: 1,
     xpToNextLevel: 25,
     fatigueRemaining: 3000,
+    kills: 2,
+    breadHealCooldownRemaining: 1250,
     healthRegenElapsed: 4250,
     restBreadConsumed: true,
     stompCooldownRemaining: 2750,
     stompEffectRemaining: 120,
     stompPosition: { x: 300, y: 300 },
   }];
+  const storage = createStorage();
+  saveGame(storage, source.state);
+
+  assert.deepEqual(loadGame(storage).objects, source.state.objects);
+});
+
+test("save and load preserve completed Ditch geometry", () => {
+  const source = new GameController();
+  source.state.objects.push({
+    id: 1,
+    type: "ditch",
+    x: 400,
+    y: 300,
+    width: 300,
+    height: 60,
+    start: { x: 400, y: 150 },
+    end: { x: 400, y: 450 },
+  });
+  source.state.nextObjectId = 2;
   const storage = createStorage();
   saveGame(storage, source.state);
 
