@@ -13,6 +13,14 @@
 
 Add each task's concrete requirements and acceptance criteria here before changing game code. Keep completed entries as a concise history; revise or supersede them when the user changes scope.
 
+#### Autonomous AI enemy
+
+- Requirement: A rival AI runs a separate, visible supply economy. It earns supplies on a deterministic production cycle, spends supplies to recruit Raiders, and delays recruitment when its treasury cannot cover the cost. Raiders choose reachable player units or structures to attack, navigate using the existing river/Bridge rules, and can be fought by player Warriors. Rival treasury, production progress, raid timer, and active Raiders survive save/load.
+- Acceptance check: Focused tests verify the 60-supply starting treasury, 30 supplies per 15-second production cycle, 120-supply Raider cost, the initial 90-second and recurring 45-second recruitment timing, insufficient-funds waits, target selection and combat, Bridge routing, visible economy status, and save/load persistence. Full tests and production build must pass.
+- Assumption: Reuse the existing Raider force as the first military unit. The rival uses an independent camp-income cycle rather than a full civilian/building simulation.
+- Component research: Phaser 4.2.1's official [Scene Clock](https://docs.phaser.io/api-documentation/class/time-clock) schedules scene-local events, but is not suitable for economy progress that must pause with simulation state and persist in saves. Phaser is maintained and MIT-licensed ([repository](https://github.com/phaserjs/phaser), [license](https://github.com/phaserjs/phaser/blob/v4.2.1/LICENSE.md)). Considered Behavior3JS (MIT, v0.2.2): its behavior-tree framework is broader than this single raiding loop, its repository was last pushed in 2021, and its package uses a legacy Gulp 3/Babel 6 toolchain. It is not a suitable maintained fit. Reuse the existing deterministic `advanceEconomy` timing and game-state/save patterns; no new dependency is warranted.
+- Status: Complete (five focused economy tests and six opponent tests pass; all 141 tests pass, production build succeeds, and `git diff --check` passes)
+
 #### River crossing access and diagnostic Wolf pile-up
 
 - Requirement: The player can select a point on each bank of a river and have the architect automatically construct a Bridge across that crossing using the normal Bridge cost and build progress. Traversal must consistently recognize the completed Bridge so Warriors and Wolves can cross and engage reachable targets. Wolves must remain individually accessible when packs spawn repeatedly at the same location.

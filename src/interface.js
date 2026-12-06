@@ -7,6 +7,7 @@ import {
   MARKET_WARRIOR_PRICE,
   MARKET_SELL_PRICES,
   BREAD_HEALING_RESERVE,
+  getEnemyEconomyStatus,
   getMarketStock,
   FARMER_BREAD_COST,
   WARRIOR_BREAD_COST,
@@ -47,6 +48,7 @@ export function mountInterface(controller) {
   const cropCount = requireElement("#crop-count");
   const grainCount = requireElement("#grain-count");
   const breadCount = requireElement("#bread-count");
+  const enemyEconomy = requireElement("#enemy-economy");
   const saveButton = requireElement("#save-button");
   const loadButton = requireElement("#load-button");
   const saveSlot = requireElement("#save-slot");
@@ -73,6 +75,16 @@ export function mountInterface(controller) {
     cropCount.textContent = state.crops.toLocaleString();
     grainCount.textContent = state.grain.toLocaleString();
     breadCount.textContent = state.bread.toLocaleString();
+    const rival = getEnemyEconomyStatus(state);
+    const raidStatus = rival.raidRemaining > 0
+      ? `next raid in ${Math.ceil(rival.raidRemaining / 1000)} sec`
+      : `recruitment costs ${rival.recruitCost}`;
+    enemyEconomy.textContent = [
+      `Treasury ${rival.supplies.toLocaleString()} supplies`,
+      `Income +${rival.productionAmount} in ${Math.ceil(rival.productionRemaining / 1000)} sec`,
+      raidStatus,
+      `${rival.raiderCount} Raiders fielded`,
+    ].join(" · ");
     const breadHealingMode = state.breadHealingMode ?? "auto";
     const breadHealingLabels = {
       auto: `Auto (>${BREAD_HEALING_RESERVE})`,

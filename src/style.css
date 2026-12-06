@@ -201,6 +201,20 @@ h1 {
   line-height: 1.75;
 }
 
+.enemy-economy {
+  margin: 20px 0 0;
+  padding: 11px 12px;
+  border-left: 2px solid #9e4f42;
+  background: rgb(110 57 49 / 12%);
+}
+
+.enemy-economy p {
+  margin: 6px 0 0;
+  color: #b6a59a;
+  font-size: 10px;
+  line-height: 1.6;
+}
+
 .section-heading {
   display: flex;
   align-items: center;

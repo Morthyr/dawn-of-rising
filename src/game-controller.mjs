@@ -14,6 +14,7 @@ import {
   confirmBridgeCrossing,
   confirmPlacement,
   createGameState,
+  getRaiderTarget,
   getWarriorTarget,
   getWarriorMaximumHealth,
   getWolfTarget,
@@ -129,6 +130,7 @@ export class GameController extends EventTarget {
       ...sample,
       warriors: sample.warriors.map((warrior) => ({ ...warrior })),
       wolves: sample.wolves.map((wolf) => ({ ...wolf })),
+      raiders: (sample.raiders ?? []).map((raider) => ({ ...raider })),
     }));
   }
 
@@ -686,12 +688,30 @@ export class GameController extends EventTarget {
           : null,
       };
     });
+    const raiders = (this.#state.raiders ?? []).map((raider) => {
+      const target = getRaiderTarget(this.#state, raider);
+      return {
+        id: raider.id,
+        x: raider.position.x,
+        y: raider.position.y,
+        health: raider.health,
+        attackElapsed: raider.attackElapsed,
+        targetObjectId: target?.id ?? null,
+        distanceToTarget: target
+          ? Math.hypot(
+            raider.position.x - target.x,
+            raider.position.y - target.y,
+          )
+          : null,
+      };
+    });
 
     this.#combatTrace.push({
       simulationMs: this.#simulationElapsedMs,
       deltaMs,
       warriors,
       wolves,
+      raiders,
     });
     if (this.#combatTrace.length > MAX_COMBAT_TRACE_SAMPLES) {
       this.#combatTrace.shift();

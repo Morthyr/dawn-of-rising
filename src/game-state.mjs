@@ -58,6 +58,17 @@ const WOLF_ATTACK_INTERVAL = 2500;
 const WARRIOR_ATTACK_INTERVAL = 1000;
 const WARRIOR_MOVE_SPEED = 110;
 const WOLF_MOVE_SPEED = 72;
+const ENEMY_RAIDER_FIRST_SPAWN = 90000;
+const ENEMY_RAIDER_SPAWN_INTERVAL = 45000;
+const ENEMY_RAIDER_COST = 120;
+export const ENEMY_SUPPLY_PRODUCTION_INTERVAL = 15000;
+const ENEMY_SUPPLY_PRODUCTION_AMOUNT = 30;
+const ENEMY_INITIAL_SUPPLIES = 60;
+const ENEMY_RAIDER_HEALTH = 18;
+const ENEMY_RAIDER_ATTACK_INTERVAL = 1800;
+const ENEMY_RAIDER_DAMAGE = 2;
+const ENEMY_RAIDER_MOVE_SPEED = 68;
+const ENEMY_RAIDER_SPAWN = Object.freeze({ x: 84, y: 88 });
 const COMBAT_RANGE = 30;
 const COMBAT_RANGE_TOLERANCE = 0.000001;
 const WARRIOR_XP_START = 10;
@@ -113,8 +124,12 @@ export function createGameState(random = Math.random, mapSeed = Math.random()) {
     map,
     commandTargetWolfId: null,
     wolves: [],
+    raiders: [],
+    enemySupplies: ENEMY_INITIAL_SUPPLIES,
+    enemyProductionElapsed: 0,
     wolfSpawnRemaining: WOLF_SPAWN_MIN
       + Math.floor(readRandom(random) * (WOLF_SPAWN_MAX_DELAY - WOLF_SPAWN_MIN + 1)),
+    enemySpawnRemaining: ENEMY_RAIDER_FIRST_SPAWN,
     order: null,
     training: null,
     farmerTraining: null,
@@ -136,6 +151,18 @@ export function getInventoryItem(itemId) {
 
 export function isConstructionActive(state) {
   return state.order?.status === "moving" || state.order?.status === "constructing";
+}
+
+export function getEnemyEconomyStatus(state) {
+  const productionElapsed = state.enemyProductionElapsed ?? 0;
+  return {
+    supplies: state.enemySupplies ?? ENEMY_INITIAL_SUPPLIES,
+    productionAmount: ENEMY_SUPPLY_PRODUCTION_AMOUNT,
+    productionRemaining: Math.max(0, ENEMY_SUPPLY_PRODUCTION_INTERVAL - productionElapsed),
+    recruitCost: ENEMY_RAIDER_COST,
+    raidRemaining: Math.max(0, state.enemySpawnRemaining ?? ENEMY_RAIDER_FIRST_SPAWN),
+    raiderCount: (state.raiders ?? []).length,
+  };
 }
 
 export function isFarmWatered(state, farm) {
@@ -819,20 +846,31 @@ export function getWolfTarget(state, wolf) {
 
 export function getWarriorTarget(state, warrior) {
   const riverPoints = getRiverPoints(state);
+  const hostiles = [...state.wolves, ...(state.raiders ?? [])];
   const commandTargetWolfId = state.commandTargetWolfId ?? null;
   if (warrior.moveTarget) {
     return null;
   }
   if (commandTargetWolfId !== null) {
-    const target = state.wolves.find(({ id }) => id === commandTargetWolfId);
+    const target = hostiles.find(({ id }) => id === commandTargetWolfId);
     return target?.health > 0 ? target : null;
   }
   return getWarriorTargetWithBridges(
-    state.wolves,
+    hostiles,
     warrior,
     getCompletedBridges(state),
     getWaterways(state),
     riverPoints,
+  );
+}
+
+export function getRaiderTarget(state, raider) {
+  return getRaiderTargetWithBridges(
+    state.objects,
+    raider,
+    getCompletedBridges(state),
+    getWaterways(state),
+    getRiverPoints(state),
   );
 }
 
@@ -865,8 +903,31 @@ function getWolfTargetWithBridges(objects, wolf, bridges, ditches, riverPoints) 
   return null;
 }
 
+function getRaiderTargetWithBridges(objects, raider, bridges, ditches, riverPoints) {
+  let closest = null;
+  let closestDistance = Infinity;
+  for (const object of objects) {
+    if (
+      object.type === "bridge"
+      || object.type === "ditch"
+      || object.type === "road"
+      || (object.health ?? (object.type === "warrior" ? WARRIOR_MAX_HEALTH : 100)) <= 0
+      || !getTraversalWaypoint(raider.position, object, bridges, ditches, riverPoints)
+    ) {
+      continue;
+    }
+
+    const distance = distanceBetween(raider.position, object);
+    if (distance < closestDistance) {
+      closest = object;
+      closestDistance = distance;
+    }
+  }
+  return closest;
+}
+
 function getWarriorTargetWithBridges(
-  wolves,
+  hostiles,
   warrior,
   bridges,
   ditches,
@@ -874,22 +935,22 @@ function getWarriorTargetWithBridges(
   commandTargetWolfId = null,
 ) {
   if (commandTargetWolfId !== null) {
-    const target = wolves.find(({ id }) => id === commandTargetWolfId);
+    const target = hostiles.find(({ id }) => id === commandTargetWolfId);
     return target?.health > 0 ? target : null;
   }
   let closest = null;
   let closestDistance = Infinity;
-  for (const wolf of wolves) {
+  for (const hostile of hostiles) {
     if (
-      wolf.health <= 0
-      || !getTraversalWaypoint(warrior, wolf.position, bridges, ditches, riverPoints)
+      hostile.health <= 0
+      || !getTraversalWaypoint(warrior, hostile.position, bridges, ditches, riverPoints)
     ) {
       continue;
     }
 
-    const distance = distanceBetween(warrior, wolf.position);
+    const distance = distanceBetween(warrior, hostile.position);
     if (distance < closestDistance) {
-      closest = wolf;
+      closest = hostile;
       closestDistance = distance;
     }
   }
@@ -907,6 +968,11 @@ export function advanceCombat(state, deltaMs, random = Math.random) {
   let wolves = state.wolves.map((wolf) => ({
     ...wolf,
     position: { ...wolf.position },
+  }));
+  let raiders = (state.raiders ?? []).map((raider) => ({
+    ...raider,
+    position: { ...raider.position },
+    attackEffectRemaining: raider.attackEffectRemaining ?? 0,
   }));
   let objects = state.objects.map((object) => {
     if (object.type !== "warrior") {
@@ -940,12 +1006,24 @@ export function advanceCombat(state, deltaMs, random = Math.random) {
   let remaining = deltaMs;
   let bread = state.bread;
   let spawnRemaining = state.wolfSpawnRemaining;
+  let enemySpawnRemaining = state.enemySpawnRemaining ?? ENEMY_RAIDER_FIRST_SPAWN;
+  let enemySupplies = state.enemySupplies ?? ENEMY_INITIAL_SUPPLIES;
+  let enemyProductionElapsed = state.enemyProductionElapsed ?? 0;
   let spawnedCount = 0;
   const bridges = getCompletedBridges(state);
   const ditches = getWaterways(state);
   const riverPoints = getRiverPoints(state);
   const commandTargetWolfId = state.commandTargetWolfId ?? null;
   let warriorsLost = 0;
+  const recruitRaider = () => {
+    if (enemySpawnRemaining > 0 || enemySupplies < ENEMY_RAIDER_COST) {
+      return;
+    }
+    raiders.push(createEnemyRaider(state.nextObjectId + spawnedCount));
+    spawnedCount += 1;
+    enemySupplies -= ENEMY_RAIDER_COST;
+    enemySpawnRemaining = ENEMY_RAIDER_SPAWN_INTERVAL;
+  };
   while (remaining > 0) {
     if (spawnRemaining <= 0) {
       const pack = createWolfPack(state.nextObjectId + spawnedCount, random);
@@ -953,15 +1031,25 @@ export function advanceCombat(state, deltaMs, random = Math.random) {
       spawnedCount += pack.length;
       spawnRemaining = nextWolfSpawnDelay(random);
     }
+    recruitRaider();
 
-    let step = Math.min(remaining, spawnRemaining, 50);
+    let step = Math.min(
+      remaining,
+      spawnRemaining,
+      ENEMY_SUPPLY_PRODUCTION_INTERVAL - enemyProductionElapsed,
+      50,
+    );
+    if (enemySpawnRemaining > 0) {
+      step = Math.min(step, enemySpawnRemaining);
+    }
     const warriorTargets = new Map();
+    const hostiles = [...wolves, ...raiders];
     for (const warrior of objects) {
       if (warrior.type === "warrior") {
         const target = warrior.moveTarget
           ? null
           : getWarriorTargetWithBridges(
-            wolves,
+            hostiles,
             warrior,
             bridges,
             ditches,
@@ -1002,6 +1090,24 @@ export function advanceCombat(state, deltaMs, random = Math.random) {
         && wolf.attackElapsed < WOLF_ATTACK_INTERVAL
       ) {
         step = Math.min(step, WOLF_ATTACK_INTERVAL - wolf.attackElapsed);
+      }
+    }
+    const raiderTargets = new Map();
+    for (const raider of raiders) {
+      const target = getRaiderTargetWithBridges(
+        objects,
+        raider,
+        bridges,
+        ditches,
+        riverPoints,
+      );
+      raiderTargets.set(raider, target);
+      if (
+        target
+        && isWithinCombatRange(raider.position, target)
+        && raider.attackElapsed < ENEMY_RAIDER_ATTACK_INTERVAL
+      ) {
+        step = Math.min(step, ENEMY_RAIDER_ATTACK_INTERVAL - raider.attackElapsed);
       }
     }
 
@@ -1056,8 +1162,18 @@ export function advanceCombat(state, deltaMs, random = Math.random) {
     for (const wolf of wolves) {
       wolf.attackEffectRemaining = Math.max(0, wolf.attackEffectRemaining - step);
     }
+    for (const raider of raiders) {
+      raider.attackEffectRemaining = Math.max(0, raider.attackEffectRemaining - step);
+    }
     remaining -= step;
     spawnRemaining -= step;
+    enemySpawnRemaining = Math.max(0, enemySpawnRemaining - step);
+    enemyProductionElapsed += step;
+    if (enemyProductionElapsed >= ENEMY_SUPPLY_PRODUCTION_INTERVAL) {
+      enemyProductionElapsed -= ENEMY_SUPPLY_PRODUCTION_INTERVAL;
+      enemySupplies += ENEMY_SUPPLY_PRODUCTION_AMOUNT;
+    }
+    recruitRaider();
 
     for (const warrior of objects) {
       if (warrior.type !== "warrior") {
@@ -1069,8 +1185,8 @@ export function advanceCombat(state, deltaMs, random = Math.random) {
         warrior.level >= WARRIOR_STOMP_LEVEL
         && warrior.stompCooldownRemaining <= 0
       ) {
-        const stompTargets = wolves.filter((wolf) => (
-          distanceBetween(warrior, wolf.position) <= WARRIOR_STOMP_RADIUS
+        const stompTargets = [...wolves, ...raiders].filter((hostile) => (
+          distanceBetween(warrior, hostile.position) <= WARRIOR_STOMP_RADIUS
         ));
         if (stompTargets.length > 0) {
           let killedCount = 0;
@@ -1083,6 +1199,7 @@ export function advanceCombat(state, deltaMs, random = Math.random) {
           }
           applyWarriorExperience(warrior);
           wolves = wolves.filter(({ health }) => health > 0);
+          raiders = raiders.filter(({ health }) => health > 0);
           warrior.stompCooldownRemaining = WARRIOR_STOMP_COOLDOWN;
           warrior.stompEffectRemaining = ATTACK_EFFECT_DURATION;
           warrior.stompPosition = { x: warrior.x, y: warrior.y };
@@ -1096,9 +1213,9 @@ export function advanceCombat(state, deltaMs, random = Math.random) {
 
       if (!stompedThisStep && warrior.fatigueRemaining <= 0) {
         let target = warriorTargets.get(warrior);
-        if (target && !wolves.includes(target)) {
+        if (target && !wolves.includes(target) && !raiders.includes(target)) {
           target = getWarriorTargetWithBridges(
-            wolves,
+            [...wolves, ...raiders],
             warrior,
             bridges,
             ditches,
@@ -1131,6 +1248,7 @@ export function advanceCombat(state, deltaMs, random = Math.random) {
               warrior.attackTargetPosition = { ...target.position };
               if (target.health <= 0) {
                 wolves = wolves.filter(({ id }) => id !== target.id);
+                raiders = raiders.filter(({ id }) => id !== target.id);
                 warrior.kills += 1;
                 warrior.fatigueRemaining = getWarriorKillFatigue(warrior.kills);
               }
@@ -1206,6 +1324,42 @@ export function advanceCombat(state, deltaMs, random = Math.random) {
         wolf.attackElapsed = 0;
       }
     }
+    for (const raider of raiders) {
+      let target = raiderTargets.get(raider);
+      if (target && !objects.includes(target)) {
+        target = getRaiderTargetWithBridges(objects, raider, bridges, ditches, riverPoints);
+      }
+      if (target) {
+        const targetPosition = target;
+        moveToward(
+          raider.position,
+          targetPosition,
+          step,
+          ENEMY_RAIDER_MOVE_SPEED,
+          COMBAT_RANGE,
+          bridges,
+          ditches,
+          riverPoints,
+        );
+        if (isWithinCombatRange(raider.position, targetPosition)) {
+          raider.attackElapsed += step;
+          if (raider.attackElapsed >= ENEMY_RAIDER_ATTACK_INTERVAL) {
+            target.health -= ENEMY_RAIDER_DAMAGE;
+            raider.attackElapsed -= ENEMY_RAIDER_ATTACK_INTERVAL;
+            raider.attackEffectRemaining = ATTACK_EFFECT_DURATION;
+            raider.attackTargetPosition = { x: targetPosition.x, y: targetPosition.y };
+            if (target.health <= 0) {
+              if (target.type === "warrior") {
+                warriorsLost += 1;
+              }
+              objects = objects.filter(({ id }) => id !== target.id);
+            }
+          }
+        }
+      } else {
+        raider.attackElapsed = 0;
+      }
+    }
 
     if (spawnRemaining <= 0) {
       const pack = createWolfPack(state.nextObjectId + spawnedCount, random);
@@ -1220,8 +1374,12 @@ export function advanceCombat(state, deltaMs, random = Math.random) {
     bread,
     objects,
     wolves,
+    raiders,
+    enemySupplies,
+    enemyProductionElapsed,
     warriors: Math.max(0, state.warriors - warriorsLost),
     wolfSpawnRemaining: spawnRemaining,
+    enemySpawnRemaining,
     nextObjectId: state.nextObjectId + spawnedCount,
     commandTargetWolfId: commandTargetWolfId !== null
       && !wolves.some(({ id }) => id === commandTargetWolfId)
@@ -1245,6 +1403,17 @@ function createWolfPack(firstId, random) {
     attackElapsed: 0,
     attackEffectRemaining: 0,
   }));
+}
+
+function createEnemyRaider(id) {
+  return {
+    id,
+    type: "raider",
+    position: { ...ENEMY_RAIDER_SPAWN },
+    health: ENEMY_RAIDER_HEALTH,
+    attackElapsed: 0,
+    attackEffectRemaining: 0,
+  };
 }
 
 function nextWolfSpawnDelay(random) {

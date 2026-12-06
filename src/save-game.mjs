@@ -1,5 +1,6 @@
 import {
   createGameState,
+  ENEMY_SUPPLY_PRODUCTION_INTERVAL,
   INVENTORY_ITEMS,
   WOLF_SPAWN_MAX_DELAY,
 } from "./game-state.mjs";
@@ -22,7 +23,11 @@ const PERSISTED_FIELDS = [
   "map",
   "commandTargetWolfId",
   "wolves",
+  "raiders",
+  "enemySupplies",
+  "enemyProductionElapsed",
   "wolfSpawnRemaining",
+  "enemySpawnRemaining",
   "order",
   "training",
   "farmerTraining",
@@ -133,8 +138,22 @@ function isValidSave(save) {
     || (state.wolves !== undefined && (
       !Array.isArray(state.wolves) || !state.wolves.every(isValidWolf)
     ))
+    || (state.raiders !== undefined && (
+      !Array.isArray(state.raiders) || !state.raiders.every(isValidRaider)
+    ))
     || (state.wolfSpawnRemaining !== undefined && (
       !Number.isFinite(state.wolfSpawnRemaining) || state.wolfSpawnRemaining < 0
+    ))
+    || (state.enemySpawnRemaining !== undefined && (
+      !Number.isFinite(state.enemySpawnRemaining) || state.enemySpawnRemaining < 0
+    ))
+    || (state.enemySupplies !== undefined && (
+      !Number.isFinite(state.enemySupplies) || state.enemySupplies < 0
+    ))
+    || (state.enemyProductionElapsed !== undefined && (
+      !Number.isFinite(state.enemyProductionElapsed)
+      || state.enemyProductionElapsed < 0
+      || state.enemyProductionElapsed >= ENEMY_SUPPLY_PRODUCTION_INTERVAL
     ))
     || (state.breadHealingMode !== undefined
       && !["auto", "on", "off"].includes(state.breadHealingMode))
@@ -175,6 +194,17 @@ function isValidWolf(wolf) {
     && wolf.health > 0
     && Number.isFinite(wolf.attackElapsed)
     && wolf.attackElapsed >= 0;
+}
+
+function isValidRaider(raider) {
+  return isRecord(raider)
+    && Number.isInteger(raider.id)
+    && raider.type === "raider"
+    && isFinitePoint(raider.position)
+    && Number.isFinite(raider.health)
+    && raider.health > 0
+    && Number.isFinite(raider.attackElapsed)
+    && raider.attackElapsed >= 0;
 }
 
 function isValidObject(object) {

@@ -13,7 +13,9 @@ export function getWarriorCombatStatus(warrior, target) {
   const maximumHealth = getWarriorMaximumHealth(level);
   const resting = warrior.fatigueRemaining > 0;
   const targetText = target
-    ? `Wolf #${target.id} · ${Math.max(0, Math.ceil(target.health))}/10 HP`
+    ? target.type === "raider"
+      ? `Raider #${target.id} · ${Math.max(0, Math.ceil(target.health))} HP`
+      : `Wolf #${target.id} · ${Math.max(0, Math.ceil(target.health))}/10 HP`
     : "no reachable target";
   return {
     status: resting

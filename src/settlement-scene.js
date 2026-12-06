@@ -226,12 +226,16 @@ export class SettlementScene extends Phaser.Scene {
     if (!this.graphics) return;
     this.graphics.clear();
     this.drawTerrain();
+    this.drawEnemyCamp();
     const { state, deconstructionMode, constructionActive } = this.controller;
     for (const object of state.objects) {
       this.drawObject(object, false);
     }
     for (const wolf of state.wolves) {
       this.drawObject(wolf, false);
+    }
+    for (const raider of state.raiders ?? []) {
+      this.drawObject(raider, false);
     }
     this.updateFatigueLabels(state);
     this.drawAttackEffects(state);
@@ -354,6 +358,11 @@ export class SettlementScene extends Phaser.Scene {
     }
     if (object.type === "wolf") {
       this.drawWolf(object.position);
+      this.drawHealthBar(object, object.position.x, object.position.y - 18);
+      return;
+    }
+    if (object.type === "raider") {
+      this.drawRaider(object.position);
       this.drawHealthBar(object, object.position.x, object.position.y - 18);
       return;
     }
@@ -524,17 +533,56 @@ export class SettlementScene extends Phaser.Scene {
     graphics.fillRect(x + 2, y + 6, 4, 9);
   }
 
+  drawRaider({ x, y }) {
+    const graphics = this.graphics;
+    graphics.fillStyle(0x263b32, 0.3);
+    graphics.fillEllipse(x, y + 9, 35, 12);
+    graphics.fillStyle(0x6a3433, 1);
+    graphics.fillRoundedRect(x - 8, y - 5, 16, 20, 4);
+    graphics.fillStyle(0xc58b66, 1);
+    graphics.fillCircle(x, y - 10, 7);
+    graphics.fillStyle(0x3e302d, 1);
+    graphics.fillRoundedRect(x - 8, y - 16, 16, 5, 2);
+    graphics.fillRect(x - 10, y - 12, 20, 3);
+    graphics.fillStyle(0x382f2a, 1);
+    graphics.fillRect(x - 6, y + 12, 4, 7);
+    graphics.fillRect(x + 2, y + 12, 4, 7);
+    graphics.lineStyle(3, 0xddd0b0, 1);
+    graphics.lineBetween(x + 9, y + 2, x + 17, y - 12);
+  }
+
+  drawEnemyCamp() {
+    const graphics = this.graphics;
+    graphics.fillStyle(0x352d2a, 0.95);
+    graphics.fillTriangle(35, 83, 52, 48, 69, 83);
+    graphics.fillStyle(0x5d3633, 0.96);
+    graphics.fillTriangle(39, 79, 52, 53, 65, 79);
+    graphics.lineStyle(3, 0x342d2a, 1);
+    graphics.lineBetween(68, 87, 68, 42);
+    graphics.fillStyle(0x9e4f42, 1);
+    graphics.fillTriangle(69, 43, 88, 49, 69, 58);
+  }
+
   drawHealthBar(entity, x, y) {
     const maximumHealth = entity.type === "wolf"
       ? 10
+      : entity.type === "raider"
+        ? 18
       : entity.type === "warrior"
         ? getWarriorMaximumHealth(entity)
         : 100;
-    const width = entity.type === "wolf" ? 28 : entity.type === "warrior" ? 24 : 38;
+    const width = entity.type === "wolf" || entity.type === "raider"
+      ? 28
+      : entity.type === "warrior"
+        ? 24
+        : 38;
     const health = Number.isFinite(entity.health) ? entity.health : maximumHealth;
     this.graphics.fillStyle(0x26312c, 0.9);
     this.graphics.fillRoundedRect(x - width / 2, y, width, 4, 2);
-    this.graphics.fillStyle(entity.type === "wolf" ? 0xb86c57 : 0x9dae72, 1);
+    this.graphics.fillStyle(
+      entity.type === "wolf" || entity.type === "raider" ? 0xb86c57 : 0x9dae72,
+      1,
+    );
     this.graphics.fillRoundedRect(
       x - width / 2,
       y,
@@ -574,7 +622,7 @@ export class SettlementScene extends Phaser.Scene {
   }
 
   drawAttackEffects(state) {
-    for (const attacker of [...state.objects, ...state.wolves]) {
+    for (const attacker of [...state.objects, ...state.wolves, ...(state.raiders ?? [])]) {
       if (attacker.attackEffectRemaining <= 0 || !attacker.attackTargetPosition) {
         continue;
       }
